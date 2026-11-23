@@ -26,14 +26,14 @@ public class TourController {
     public TourResponse create(@Valid @RequestBody TourCreateRequest req) { return service.create(req); }
 
     @GetMapping
-    @PreAuthorize("hasAnyRole('COLLECTION_MANAGER','LOGISTICS_MANAGER','ADMIN','TEAM_LEADER')")
+    @PreAuthorize("hasAnyRole('COLLECTION_MANAGER','LOGISTICS_MANAGER','ADMIN','TEAM_LEADER','PRESS_MANAGER')")
     public PageResponse<TourResponse> list(@AuthenticationPrincipal AuthUser me,
             @PageableDefault(size = 20, sort = "tourDate", direction = Sort.Direction.DESC) Pageable pageable) {
         return service.list(me, pageable);
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasAnyRole('COLLECTION_MANAGER','LOGISTICS_MANAGER','ADMIN','TEAM_LEADER')")
+    @PreAuthorize("hasAnyRole('COLLECTION_MANAGER','LOGISTICS_MANAGER','ADMIN','TEAM_LEADER','PRESS_MANAGER')")
     public TourResponse get(@AuthenticationPrincipal AuthUser me, @PathVariable String id) {
         return service.get(me, id);
     }

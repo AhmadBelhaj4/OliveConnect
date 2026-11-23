@@ -5,7 +5,14 @@ import { ApiClientError, apiFetch } from '../../api/http';
 import { GlassCard } from '../../components/GlassCard';
 import { StatusBadge } from '../../components/StatusBadge';
 import { qualityGradeStyles } from '../_shared/statusStyles';
-import type { PageResponse, PressReceptionResponse, PressResponse, QualityGrade } from '../../types/contract';
+import type {
+  BinResponse,
+  PageResponse,
+  PressReceptionResponse,
+  PressResponse,
+  QualityGrade,
+  TourResponse,
+} from '../../types/contract';
 
 export function PressPage() {
   const qc = useQueryClient();
@@ -25,6 +32,35 @@ export function PressPage() {
     queryKey: ['press-receptions'],
     queryFn: () => apiFetch<PageResponse<PressReceptionResponse>>('/press-receptions'),
   });
+  const toursQuery = useQuery({
+    queryKey: ['tours-for-press'],
+    queryFn: () => apiFetch<PageResponse<TourResponse>>('/tours?size=100'),
+  });
+  const binsQuery = useQuery({
+    queryKey: ['bins-for-press'],
+    queryFn: () => apiFetch<PageResponse<BinResponse>>('/resources/bins?size=100'),
+  });
+
+  const eligibleTours = (toursQuery.data?.content ?? []).filter(
+    (t) => t.status === 'IN_PROGRESS' || t.status === 'COMPLETED'
+  );
+
+  const selectedTour = (toursQuery.data?.content ?? []).find((t) => t.id === tourId);
+  const binMap = new Map((binsQuery.data?.content ?? []).map((b) => [b.id, b]));
+
+  const displayedBins = selectedTour
+    ? selectedTour.binIds.map((id) => binMap.get(id) ?? { id, code: `Benne (${id.slice(-6)})`, capacityKg: 0, status: 'AVAILABLE' as const })
+    : (binsQuery.data?.content ?? []);
+
+  const selectedBin = binMap.get(binId);
+
+  const handleTourChange = (newTourId: string) => {
+    setTourId(newTourId);
+    const tour = (toursQuery.data?.content ?? []).find((t) => t.id === newTourId);
+    if (!tour || !tour.binIds.includes(binId)) {
+      setBinId(tour?.binIds.length === 1 ? tour.binIds[0] : '');
+    }
+  };
 
   const recordMutation = useMutation({
     mutationFn: () =>
@@ -72,12 +108,64 @@ export function PressPage() {
           </select>
         </div>
         <div>
-          <label className="block text-xs font-medium text-olive-800 mb-1">ID Tournée (IN_PROGRESS ou COMPLETED)</label>
-          <input value={tourId} onChange={(e) => setTourId(e.target.value)} className="w-full h-9 px-3 rounded-lg glass-strong text-sm text-olive-900" />
+          <label htmlFor="tourSelect" className="block text-xs font-medium text-olive-800 mb-1">Tournée (IN_PROGRESS ou COMPLETED)</label>
+          <select
+            id="tourSelect"
+            value={tourId}
+            onChange={(e) => handleTourChange(e.target.value)}
+            className="w-full h-9 px-3 rounded-lg glass-strong text-sm text-olive-900 outline-none"
+          >
+            <option value="">— Sélectionner une tournée —</option>
+            {eligibleTours.length > 0 ? (
+              eligibleTours.map((t) => (
+                <option key={t.id} value={t.id}>
+                  Tournée du {t.tourDate} [{t.status}] — {t.binIds.length} benne(s)
+                </option>
+              ))
+            ) : (
+              toursQuery.data?.content.map((t) => (
+                <option key={t.id} value={t.id} disabled>
+                  Tournée du {t.tourDate} [{t.status} - non éligible]
+                </option>
+              ))
+            )}
+          </select>
+          {toursQuery.data?.content && eligibleTours.length === 0 && (
+            <p className="text-[11px] text-[#b33a3a] mt-1">
+              Aucune tournée active. Les tournées doivent être au statut IN_PROGRESS ou COMPLETED.
+            </p>
+          )}
         </div>
         <div>
-          <label className="block text-xs font-medium text-olive-800 mb-1">ID Benne</label>
-          <input value={binId} onChange={(e) => setBinId(e.target.value)} className="w-full h-9 px-3 rounded-lg glass-strong text-sm text-olive-900" />
+          <label htmlFor="binSelect" className="block text-xs font-medium text-olive-800 mb-1">
+            Benne {selectedBin?.capacityKg ? `(max ${selectedBin.capacityKg} kg)` : ''}
+          </label>
+          <select
+            id="binSelect"
+            value={binId}
+            onChange={(e) => {
+              setBinId(e.target.value);
+              const b = binMap.get(e.target.value);
+              if (b?.capacityKg && Number(weightKg) > b.capacityKg) {
+                setWeightKg(String(b.capacityKg));
+              }
+            }}
+            disabled={!tourId}
+            className="w-full h-9 px-3 rounded-lg glass-strong text-sm text-olive-900 outline-none disabled:opacity-60"
+          >
+            <option value="">
+              {!tourId
+                ? "— Choisir d'abord une tournée —"
+                : displayedBins.length === 0
+                ? "— Aucune benne dans cette tournée —"
+                : "— Choisir une benne —"}
+            </option>
+            {displayedBins.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.code} {b.capacityKg ? `(${b.capacityKg} kg)` : ''}
+              </option>
+            ))}
+          </select>
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
@@ -99,10 +187,10 @@ export function PressPage() {
         </div>
         <button
           onClick={() => recordMutation.mutate()}
-          disabled={recordMutation.isPending}
-          className="w-full h-10 rounded-lg bg-olive-600 hover:bg-olive-700 text-cream-50 text-sm font-semibold"
+          disabled={recordMutation.isPending || !tourId || !binId || !pressId || !weightKg || Number(weightKg) <= 0}
+          className="w-full h-10 rounded-lg bg-olive-600 hover:bg-olive-700 text-cream-50 text-sm font-semibold disabled:opacity-60 cursor-pointer disabled:cursor-not-allowed"
         >
-          Confirmer la réception
+          {recordMutation.isPending ? 'Enregistrement…' : 'Confirmer la réception'}
         </button>
       </GlassCard>
 

@@ -1,12 +1,29 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { CircleMarker, MapContainer, Popup, TileLayer, useMapEvents } from 'react-leaflet';
+import L from 'leaflet';
+import { MapContainer, Marker, Popup, TileLayer, useMapEvents } from 'react-leaflet';
+import MarkerClusterGroup from 'react-leaflet-cluster';
 import 'leaflet/dist/leaflet.css';
+import 'react-leaflet-cluster/lib/assets/MarkerCluster.css';
+import 'react-leaflet-cluster/lib/assets/MarkerCluster.Default.css';
 import { Map as MapIcon } from 'lucide-react';
 import { apiFetch } from '../../api/http';
 import { GlassCard } from '../../components/GlassCard';
 import { maturityStyles } from '../_shared/statusStyles';
 import type { MaturityStatus, OrchardMapFeatureCollection } from '../../types/contract';
+
+const markerIcons: Record<string, L.DivIcon> = {};
+function getMarkerIcon(color: string) {
+  if (!markerIcons[color]) {
+    markerIcons[color] = L.divIcon({
+      className: 'custom-orchard-marker',
+      html: `<div style="background-color: ${color}; width: 16px; height: 16px; border-radius: 50%; border: 2px solid white; box-shadow: 0 1px 4px rgba(0,0,0,0.4);"></div>`,
+      iconSize: [16, 16],
+      iconAnchor: [8, 8],
+    });
+  }
+  return markerIcons[color];
+}
 
 function BboxWatcher({ onChange }: { onChange: (bbox: string) => void }) {
   useMapEvents({
@@ -73,27 +90,28 @@ export function OrchardsMapPage() {
             url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           />
           <BboxWatcher onChange={setBbox} />
-          {data?.features.map((f) => {
-            const [lon, lat] = f.geometry.coordinates;
-            const mat = maturityStyles[f.properties.maturityStatus];
-            return (
-              <CircleMarker
-                key={f.properties.orchardId}
-                center={[lat, lon]}
-                radius={9}
-                pathOptions={{ color: mat.color, fillColor: mat.color, fillOpacity: 0.78 }}
-              >
-                <Popup>
-                  <strong>{f.properties.name ?? 'Verger public'}</strong>
-                  <br />Variété : {f.properties.oliveVariety}
-                  <br />Maturité : {mat.label}
-                  {f.properties.areaHectares != null && (
-                    <><br />Surface : {f.properties.areaHectares} ha</>
-                  )}
-                </Popup>
-              </CircleMarker>
-            );
-          })}
+          <MarkerClusterGroup>
+            {data?.features.map((f) => {
+              const [lon, lat] = f.geometry.coordinates;
+              const mat = maturityStyles[f.properties.maturityStatus];
+              return (
+                <Marker
+                  key={f.properties.orchardId}
+                  position={[lat, lon]}
+                  icon={getMarkerIcon(mat.color)}
+                >
+                  <Popup>
+                    <strong>{f.properties.name ?? 'Verger public'}</strong>
+                    <br />Variété : {f.properties.oliveVariety}
+                    <br />Maturité : {mat.label}
+                    {f.properties.areaHectares != null && (
+                      <><br />Surface : {f.properties.areaHectares} ha</>
+                    )}
+                  </Popup>
+                </Marker>
+              );
+            })}
+          </MarkerClusterGroup>
         </MapContainer>
       </div>
     </GlassCard>

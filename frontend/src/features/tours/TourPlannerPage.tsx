@@ -10,6 +10,7 @@ import type {
   PageResponse,
   ResourceAvailabilityResponse,
   TourResponse,
+  UserResponse,
 } from '../../types/contract';
 
 export function TourPlannerPage() {
@@ -21,6 +22,7 @@ export function TourPlannerPage() {
   const [selectedWorkers, setSelectedWorkers] = useState<string[]>([]);
   const [selectedBins, setSelectedBins] = useState<string[]>([]);
   const [conflictBanner, setConflictBanner] = useState<{ code: string; message: string; fields: Record<string, string> } | null>(null);
+  const [cancelConfirmId, setCancelConfirmId] = useState<string | null>(null);
 
   const approvedQuery = useQuery({
     queryKey: ['approved-requests'],
@@ -34,9 +36,22 @@ export function TourPlannerPage() {
     queryKey: ['tours'],
     queryFn: () => apiFetch<PageResponse<TourResponse>>('/tours'),
   });
+  const teamLeadersQuery = useQuery({
+    queryKey: ['team-leaders'],
+    queryFn: () => apiFetch<UserResponse[]>('/users/team-leaders'),
+  });
 
   const toggle = (list: string[], id: string, setter: (v: string[]) => void) =>
     setter(list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
+
+  const cancelMutation = useMutation({
+    mutationFn: (tourId: string) =>
+      apiFetch<TourResponse>(`/tours/${tourId}/cancel`, { method: 'POST' }),
+    onSuccess: () => {
+      setCancelConfirmId(null);
+      qc.invalidateQueries({ queryKey: ['tours'] });
+    },
+  });
 
   const planMutation = useMutation({
     mutationFn: async () => {
@@ -108,14 +123,20 @@ export function TourPlannerPage() {
             />
           </div>
           <div>
-            <label htmlFor="leaderId" className="block text-xs font-medium text-olive-800 mb-1">ID Chef d&apos;équipe</label>
-            <input
+            <label htmlFor="leaderId" className="block text-xs font-medium text-olive-800 mb-1">Chef d&apos;équipe</label>
+            <select
               id="leaderId"
               value={teamLeaderId}
               onChange={(e) => setTeamLeaderId(e.target.value)}
-              placeholder="ObjectId 24 hex (TEAM_LEADER)"
               className="w-full h-9 px-3 rounded-lg glass-strong text-sm text-olive-900 outline-none"
-            />
+            >
+              <option value="">— Sélectionner un chef d&apos;équipe —</option>
+              {teamLeadersQuery.data?.filter((u) => u.active).map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.fullName}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
 
@@ -179,10 +200,23 @@ export function TourPlannerPage() {
           </div>
         </div>
 
+        {(selectedRequests.length === 0 || selectedVehicles.length === 0 || selectedWorkers.length === 0 || selectedBins.length === 0 || !teamLeaderId.trim()) && !planMutation.isPending && (
+          <p className="text-xs text-olive-700/70">
+            Sélectionnez au moins une demande, un véhicule, un ouvrier, une benne et un chef d&apos;équipe pour planifier.
+          </p>
+        )}
+
         <button
           onClick={() => planMutation.mutate()}
-          disabled={planMutation.isPending}
-          className="w-full sm:w-auto px-5 h-10 rounded-lg bg-olive-600 hover:bg-olive-700 text-cream-50 text-sm font-semibold transition-colors disabled:opacity-60"
+          disabled={
+            planMutation.isPending ||
+            selectedRequests.length === 0 ||
+            selectedVehicles.length === 0 ||
+            selectedWorkers.length === 0 ||
+            selectedBins.length === 0 ||
+            !teamLeaderId.trim()
+          }
+          className="w-full sm:w-auto px-5 h-10 rounded-lg bg-olive-600 hover:bg-olive-700 text-cream-50 text-sm font-semibold transition-colors disabled:opacity-60 cursor-pointer disabled:cursor-not-allowed"
         >
           {planMutation.isPending ? 'Planification…' : 'Créer et planifier la tournée'}
         </button>
@@ -197,7 +231,36 @@ export function TourPlannerPage() {
             <GlassCard key={t.id} variant="subtle" hover className="p-3.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-semibold text-sm text-olive-900 tabnum">Tournée du {t.tourDate}</span>
-                <StatusBadge style={tourStatusStyles[t.status]} size="sm" />
+                <div className="flex items-center gap-2">
+                  <StatusBadge style={tourStatusStyles[t.status]} size="sm" />
+                  {(t.status === 'DRAFT' || t.status === 'PLANNED') && (
+                    cancelConfirmId === t.id ? (
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-xs text-[#b33a3a]">Confirmer ?</span>
+                        <button
+                          onClick={() => cancelMutation.mutate(t.id)}
+                          disabled={cancelMutation.isPending}
+                          className="px-2 py-0.5 rounded text-xs font-semibold bg-[#b33a3a] text-white disabled:opacity-60 cursor-pointer"
+                        >
+                          Oui
+                        </button>
+                        <button
+                          onClick={() => setCancelConfirmId(null)}
+                          className="px-2 py-0.5 rounded text-xs font-semibold bg-white/60 text-olive-800 cursor-pointer"
+                        >
+                          Non
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        onClick={() => setCancelConfirmId(t.id)}
+                        className="px-2 py-0.5 rounded text-xs font-medium text-[#b33a3a] hover:bg-[#fee2e2] transition-colors cursor-pointer"
+                      >
+                        Annuler
+                      </button>
+                    )
+                  )}
+                </div>
               </div>
               <p className="text-xs text-olive-700/80 mt-1 tabnum">
                 {t.stops.length} arrêt(s) · {t.vehicleIds.length} véhicule(s) · {t.workerIds.length} ouvrier(s) · {t.binIds.length} benne(s)

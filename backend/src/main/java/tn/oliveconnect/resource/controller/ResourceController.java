@@ -29,7 +29,7 @@ public class ResourceController {
     }
 
     @GetMapping("/{kind}")
-    @PreAuthorize("hasAnyRole('LOGISTICS_MANAGER','COLLECTION_MANAGER','ADMIN')")
+    @PreAuthorize("hasAnyRole('LOGISTICS_MANAGER','COLLECTION_MANAGER','ADMIN','PRESS_MANAGER')")
     public PageResponse<?> list(@PathVariable String kind,
                                 @RequestParam(required = false) ResourceStatus status,
                                 @PageableDefault(size = 20) Pageable pageable) {

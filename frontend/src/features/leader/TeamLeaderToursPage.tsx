@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Flag, Play, Route } from 'lucide-react';
+import { CheckCircle2, Flag, Play, Route, Printer } from 'lucide-react';
 import { ApiClientError, apiFetch } from '../../api/http';
 import { GlassCard } from '../../components/GlassCard';
 import { StatusBadge } from '../../components/StatusBadge';
@@ -48,6 +48,15 @@ export function TeamLeaderToursPage() {
               <p className="text-xs text-olive-700/75 tabnum">{t.stops.length} arrêt(s) ordonné(s)</p>
             </div>
             <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => window.print()}
+                title="Imprimer ou enregistrer la feuille de route en PDF"
+                className="inline-flex items-center gap-1.5 px-3 h-8 rounded-lg glass-subtle hover:bg-olive-600/15 text-olive-800 text-xs font-semibold print:hidden transition-colors"
+              >
+                <Printer className="h-3.5 w-3.5 text-olive-700" />
+                <span>Feuille de route (PDF)</span>
+              </button>
               <StatusBadge style={tourStatusStyles[t.status]} />
               {t.status === 'PLANNED' && (
                 <button

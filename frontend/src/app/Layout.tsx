@@ -15,6 +15,9 @@ import {
   Menu,
   X,
   HelpCircle,
+  AlertTriangle,
+  CalendarClock,
+  AlertOctagon,
 } from 'lucide-react';
 import { useAuth } from '../features/auth/AuthContext';
 import { GlassCard } from '../components/GlassCard';
@@ -34,7 +37,10 @@ const MENU_ITEMS: MenuItem[] = [
   { to: '/map', label: 'Carte des vergers', roles: 'PUBLIC', icon: Map },
   { to: '/farmer/orchards', label: 'Mes vergers', roles: ['FARMER'], icon: TreePine },
   { to: '/farmer/requests', label: 'Mes demandes', roles: ['FARMER'], icon: Inbox },
-  { to: '/collection/requests', label: 'File demandes & tournées', roles: ['COLLECTION_MANAGER', 'ADMIN'], icon: Route },
+  { to: '/farmer/tracking', label: 'Suivi & Alertes', roles: ['FARMER'], icon: AlertTriangle },
+  { to: '/collection/requests', label: 'File des demandes', roles: ['COLLECTION_MANAGER', 'ADMIN'], icon: Route },
+  { to: '/collection/tours', label: 'Planifier tournées', roles: ['COLLECTION_MANAGER', 'ADMIN'], icon: CalendarClock },
+  { to: '/collection/alerts', label: 'Alertes terrain', roles: ['COLLECTION_MANAGER', 'ADMIN'], icon: AlertOctagon },
   { to: '/leader/tours', label: 'Mes tournées (terrain)', roles: ['TEAM_LEADER'], icon: ClipboardCheck },
   { to: '/logistics/resources', label: 'Ressources', roles: ['LOGISTICS_MANAGER', 'COLLECTION_MANAGER', 'ADMIN'], icon: Boxes },
   { to: '/press/receptions', label: 'Pressoir', roles: ['PRESS_MANAGER', 'COLLECTION_MANAGER', 'ADMIN'], icon: Factory },
