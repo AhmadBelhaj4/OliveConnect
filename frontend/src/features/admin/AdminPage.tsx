@@ -39,13 +39,21 @@ export function AdminPage() {
   const roleMutation = useMutation({
     mutationFn: ({ id, role }: { id: string; role: Role }) =>
       apiFetch<UserResponse>(`/admin/users/${id}/role`, { method: 'PATCH', body: JSON.stringify({ role }) }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin-users'] }),
+    onSuccess: () => {
+      setErrorMsg(null);
+      qc.invalidateQueries({ queryKey: ['admin-users'] });
+    },
+    onError: (err) => setErrorMsg(err instanceof ApiClientError ? err.apiError.message : 'Erreur mise à jour rôle'),
   });
 
   const activeMutation = useMutation({
     mutationFn: ({ id, active }: { id: string; active: boolean }) =>
       apiFetch<UserResponse>(`/admin/users/${id}/active`, { method: 'PATCH', body: JSON.stringify({ active }) }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin-users'] }),
+    onSuccess: () => {
+      setErrorMsg(null);
+      qc.invalidateQueries({ queryKey: ['admin-users'] });
+    },
+    onError: (err) => setErrorMsg(err instanceof ApiClientError ? err.apiError.message : 'Erreur activation compte'),
   });
 
   return (
@@ -95,8 +103,8 @@ export function AdminPage() {
                 Lues : {j.readCount} · Insérées : <strong>{j.insertedCount}</strong> · Mises à jour : <strong>{j.updatedCount}</strong> · Rejetées : <strong className="text-[#b33a3a]">{j.rejectedCount}</strong>
               </p>
               {j.errors.length > 0 && (
-                <ul className="text-[11px] text-[#b33a3a] list-disc ml-4">
-                  {j.errors.slice(0, 5).map((e, idx) => (
+                <ul className="text-[11px] text-[#b33a3a] list-disc ml-4 max-h-40 overflow-y-auto space-y-0.5">
+                  {j.errors.map((e, idx) => (
                     <li key={idx}>Ligne {e.row} ({e.field}) : {e.message}</li>
                   ))}
                 </ul>

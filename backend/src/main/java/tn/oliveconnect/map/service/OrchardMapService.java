@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.util.*;
 import org.bson.Document;
 import org.bson.types.ObjectId;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.geo.Box;
 import org.springframework.data.geo.Point;
 import org.springframework.data.mongodb.core.MongoTemplate;
@@ -68,6 +69,16 @@ public class OrchardMapService {
         if (maturity != null) q.addCriteria(Criteria.where("maturityStatus").is(maturity.name()));
         if (variety != null && !variety.isBlank()) q.addCriteria(Criteria.where("oliveVariety").is(variety.trim()));
 
+        if (harvestStatusFilter != null) {
+            List<ObjectId> matchingIds = mongo.findDistinct(
+                    new Query(Criteria.where("status").is(harvestStatusFilter.name())),
+                    "orchardId", "harvest_requests", ObjectId.class);
+            if (matchingIds.isEmpty()) {
+                return new OrchardMapFeatureCollection("FeatureCollection", false, List.of());
+            }
+            q.addCriteria(Criteria.where("_id").in(matchingIds));
+        }
+
         // On demande MAX_RESULTS + 1 pour savoir si truncated = true
         q.limit(MAX_RESULTS + 1);
         List<Document> docs = mongo.find(q, Document.class, "orchards");
@@ -80,15 +91,12 @@ public class OrchardMapService {
         boolean truncated = false;
 
         for (Document doc : docs) {
-            String orchardId = doc.getObjectId("_id").toHexString();
-            HarvestStatus activeStatus = activeByOrchard.get(orchardId);
-            if (harvestStatusFilter != null && activeStatus != harvestStatusFilter) {
-                continue;
-            }
             if (features.size() == MAX_RESULTS) {
                 truncated = true;
                 break;
             }
+            String orchardId = doc.getObjectId("_id").toHexString();
+            HarvestStatus activeStatus = harvestStatusFilter != null ? harvestStatusFilter : activeByOrchard.get(orchardId);
             String farmerId = doc.getObjectId("farmerId") != null ? doc.getObjectId("farmerId").toHexString() : null;
             boolean canSeePrivate = isStaff || (isFarmer && viewer.id().equals(farmerId));
 
@@ -114,7 +122,8 @@ public class OrchardMapService {
 
     private Map<String, HarvestStatus> loadActiveHarvestStatuses(List<ObjectId> orchardIds) {
         if (orchardIds.isEmpty()) return Map.of();
-        Query q = new Query(Criteria.where("orchardId").in(orchardIds).and("status").in(ACTIVE_STATUSES));
+        Query q = new Query(Criteria.where("orchardId").in(orchardIds).and("status").in(ACTIVE_STATUSES))
+                .with(Sort.by(Sort.Direction.DESC, "requestedAt"));
         List<Document> reqs = mongo.find(q, Document.class, "harvest_requests");
         Map<String, HarvestStatus> map = new HashMap<>();
         for (Document r : reqs) {

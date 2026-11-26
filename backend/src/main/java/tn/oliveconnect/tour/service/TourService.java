@@ -34,6 +34,7 @@ public class TourService {
     private final HarvestRequestFacade harvestRequests;   // façade de A (A7)
     private final NotificationFacade notifications;       // façade de A (A7)
     private final CacheInvalidator cache;
+    private final Object planLock = new Object();
 
     public TourService(TourRepository tours, WorkerRepository workers, VehicleRepository vehicles,
                        BinRepository bins, MongoTemplate mongo, HarvestRequestFacade harvestRequests,
@@ -73,52 +74,80 @@ public class TourService {
         Map<String, HarvestRequestView> byId = approved.stream()
                 .collect(Collectors.toMap(HarvestRequestView::id, v -> v));
 
-        // 3. Vérifier l'existence et le statut AVAILABLE des ressources dans MongoDB
-        checkResourcesAvailable(req);
+        // 3 & 4 & 5. Vérifier disponibilité + conflits le même jour et persister de manière atomique (JVM)
+        TourDocument savedTour;
+        synchronized (planLock) {
+            TourDocument current = tours.findById(tourId).orElseThrow(() -> ApiException.notFound("Tournée introuvable."));
+            if (current.getStatus() != TourStatus.DRAFT) {
+                throw ApiException.invalidTransition("Seule une tournée DRAFT peut être planifiée.");
+            }
+            checkResourcesAvailable(req);
+            checkSameDayConflicts(current, req);
 
-        // 4. Vérifier les CONFLITS le même jour dans MongoDB (jamais Redis !) -> 409 RESOURCE_CONFLICT
-        checkSameDayConflicts(tour, req);
+            List<TourDocument.TourStop> stops = req.stops().stream()
+                    .sorted(Comparator.comparingInt(PlanStopRequest::sequence))
+                    .map(s -> {
+                        HarvestRequestView v = byId.get(s.harvestRequestId());
+                        TourDocument.TourStop stop = new TourDocument.TourStop();
+                        stop.setStopId(new ObjectId().toHexString());
+                        stop.setSequence(s.sequence());
+                        stop.setHarvestRequestId(v.id());
+                        stop.setFarmerId(v.farmerId());
+                        stop.setOrchardId(v.orchardId());
+                        stop.setOrchardName(v.orchardName());
+                        stop.setPlannedQuantityKg(v.estimatedQuantityKg());
+                        stop.setStatus(StopStatus.PLANNED);
+                        return stop;
+                    }).toList();
 
-        // 5. Construire les arrêts imbriqués ordonnés par sequence
-        List<TourDocument.TourStop> stops = req.stops().stream()
-                .sorted(Comparator.comparingInt(PlanStopRequest::sequence))
-                .map(s -> {
-                    HarvestRequestView v = byId.get(s.harvestRequestId());
-                    TourDocument.TourStop stop = new TourDocument.TourStop();
-                    stop.setStopId(new ObjectId().toHexString());
-                    stop.setSequence(s.sequence());
-                    stop.setHarvestRequestId(v.id());
-                    stop.setFarmerId(v.farmerId());
-                    stop.setOrchardId(v.orchardId());
-                    stop.setOrchardName(v.orchardName());
-                    stop.setPlannedQuantityKg(v.estimatedQuantityKg());
-                    stop.setStatus(StopStatus.PLANNED);
-                    return stop;
-                }).toList();
+            current.setTeamLeaderId(req.teamLeaderId());
+            current.setVehicleIds(new ArrayList<>(req.vehicleIds()));
+            current.setWorkerIds(new ArrayList<>(req.workerIds()));
+            current.setBinIds(new ArrayList<>(req.binIds()));
+            current.setStops(new ArrayList<>(stops));
+            current.setStatus(TourStatus.PLANNED);
+            savedTour = tours.save(current);
+        }
 
-        tour.setTeamLeaderId(req.teamLeaderId());
-        tour.setVehicleIds(new ArrayList<>(req.vehicleIds()));
-        tour.setWorkerIds(new ArrayList<>(req.workerIds()));
-        tour.setBinIds(new ArrayList<>(req.binIds()));
-        tour.setStops(new ArrayList<>(stops));
-        tour.setStatus(TourStatus.PLANNED);
-        tour = tours.save(tour);
-
-        // 6. Faire passer les demandes en SCHEDULED (façade A) + notifier les agriculteurs
-        harvestRequests.markScheduled(reqIds, tour.getId());
+        // 6. Faire passer les demandes en SCHEDULED (façade A) avec compensation si échec + notifier
+        try {
+            harvestRequests.markScheduled(reqIds, savedTour.getId());
+        } catch (RuntimeException ex) {
+            savedTour.setStatus(TourStatus.DRAFT);
+            savedTour.setStops(new ArrayList<>());
+            savedTour.setVehicleIds(new ArrayList<>());
+            savedTour.setWorkerIds(new ArrayList<>());
+            savedTour.setBinIds(new ArrayList<>());
+            savedTour.setTeamLeaderId(null);
+            tours.save(savedTour);
+            throw ex;
+        }
         for (HarvestRequestView v : approved) {
             notifications.notify(v.farmerId(), NotificationType.TOUR_SCHEDULED,
-                    "Votre récolte (%s) est planifiée sur la tournée du %s.".formatted(v.orchardName(), tour.getTourDate()),
-                    new EntityRef(EntityType.TOUR, tour.getId()));
+                    "Votre récolte (%s) est planifiée sur la tournée du %s.".formatted(v.orchardName(), savedTour.getTourDate()),
+                    new EntityRef(EntityType.TOUR, savedTour.getId()));
         }
-        return TourResponse.from(tour);
+        cache.dashboardChanged();
+        cache.mapChanged();
+        return TourResponse.from(savedTour);
     }
 
     // --- B9 : lectures ----------------------------------------------------------
     public PageResponse<TourResponse> list(AuthUser me, Pageable pageable) {
-        Page<TourDocument> page = me.hasRole(Role.TEAM_LEADER)
-                ? tours.findByTeamLeaderId(me.id(), pageable)
-                : tours.findAll(pageable);
+        return list(me, null, pageable);
+    }
+
+    public PageResponse<TourResponse> list(AuthUser me, TourStatus status, Pageable pageable) {
+        Page<TourDocument> page;
+        if (me.hasRole(Role.TEAM_LEADER)) {
+            page = status != null
+                    ? tours.findByTeamLeaderIdAndStatus(me.id(), status, pageable)
+                    : tours.findByTeamLeaderId(me.id(), pageable);
+        } else {
+            page = status != null
+                    ? tours.findByStatus(status, pageable)
+                    : tours.findAll(pageable);
+        }
         return PageResponse.from(page, TourResponse::from);
     }
 
@@ -148,6 +177,8 @@ public class TourService {
                     "La collecte de votre verger %s a démarré.".formatted(s.getOrchardName()),
                     new EntityRef(EntityType.TOUR, t.getId()));
         }
+        cache.dashboardChanged();
+        cache.mapChanged();
         return TourResponse.from(t);
     }
 
@@ -214,7 +245,19 @@ public class TourService {
                         new EntityRef(EntityType.TOUR, t.getId()));
             }
         }
+        cache.dashboardChanged();
+        cache.mapChanged();
         return TourResponse.from(t);
+    }
+
+    // --- Suppression d'une tournée DRAFT ou CANCELLED ---------------------------
+    public void delete(String id) {
+        TourDocument t = tours.findById(id).orElseThrow(() -> ApiException.notFound("Tournée introuvable."));
+        if (t.getStatus() != TourStatus.DRAFT && t.getStatus() != TourStatus.CANCELLED) {
+            throw ApiException.invalidTransition("Seule une tournée DRAFT ou CANCELLED peut être supprimée. Annulez-la d'abord.");
+        }
+        tours.deleteById(id);
+        cache.dashboardChanged();
     }
 
     // --- helpers privés ---------------------------------------------------------

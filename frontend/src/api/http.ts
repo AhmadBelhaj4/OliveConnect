@@ -40,7 +40,14 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
         fieldErrors: {},
       };
     }
+    if (res.status === 401 && !path.startsWith('/auth/')) {
+      tokenStore.clear();
+      window.dispatchEvent(new CustomEvent('oliveconnect:unauthorized'));
+    }
     throw new ApiClientError(err);
+  }
+  if (res.status === 204) {
+    return undefined as T;
   }
   return (await res.json()) as T;
 }

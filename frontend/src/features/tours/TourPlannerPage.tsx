@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertOctagon, Package, Route, Truck, Users } from 'lucide-react';
+import { AlertOctagon, ChevronLeft, ChevronRight, Package, Route, Trash2, Truck, Users } from 'lucide-react';
 import { ApiClientError, apiFetch } from '../../api/http';
 import { GlassCard } from '../../components/GlassCard';
 import { StatusBadge } from '../../components/StatusBadge';
@@ -10,6 +10,7 @@ import type {
   PageResponse,
   ResourceAvailabilityResponse,
   TourResponse,
+  TourStatus,
   UserResponse,
 } from '../../types/contract';
 
@@ -23,6 +24,10 @@ export function TourPlannerPage() {
   const [selectedBins, setSelectedBins] = useState<string[]>([]);
   const [conflictBanner, setConflictBanner] = useState<{ code: string; message: string; fields: Record<string, string> } | null>(null);
   const [cancelConfirmId, setCancelConfirmId] = useState<string | null>(null);
+  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+  const [draftTourId, setDraftTourId] = useState<string | null>(null);
+  const [toursPage, setToursPage] = useState(0);
+  const [tourFilter, setTourFilter] = useState<'ALL' | TourStatus>('ALL');
 
   const approvedQuery = useQuery({
     queryKey: ['approved-requests'],
@@ -33,8 +38,11 @@ export function TourPlannerPage() {
     queryFn: () => apiFetch<ResourceAvailabilityResponse>(`/resources/availability?date=${tourDate}`),
   });
   const toursQuery = useQuery({
-    queryKey: ['tours'],
-    queryFn: () => apiFetch<PageResponse<TourResponse>>('/tours'),
+    queryKey: ['tours', toursPage, tourFilter],
+    queryFn: () =>
+      apiFetch<PageResponse<TourResponse>>(
+        `/tours?page=${toursPage}&size=5${tourFilter !== 'ALL' ? `&status=${tourFilter}` : ''}`,
+      ),
   });
   const teamLeadersQuery = useQuery({
     queryKey: ['team-leaders'],
@@ -47,28 +55,61 @@ export function TourPlannerPage() {
   const cancelMutation = useMutation({
     mutationFn: (tourId: string) =>
       apiFetch<TourResponse>(`/tours/${tourId}/cancel`, { method: 'POST' }),
-    onSuccess: () => {
+    onSuccess: (_, tourId) => {
       setCancelConfirmId(null);
+      setConflictBanner(null);
+      if (tourId === draftTourId) setDraftTourId(null);
       qc.invalidateQueries({ queryKey: ['tours'] });
+      qc.invalidateQueries({ queryKey: ['approved-requests'] });
+      qc.invalidateQueries({ queryKey: ['availability', tourDate] });
+    },
+    onError: (err) => {
+      setCancelConfirmId(null);
+      if (err instanceof ApiClientError) {
+        setConflictBanner({ code: err.apiError.code, message: err.apiError.message, fields: err.apiError.fieldErrors || {} });
+      }
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (tourId: string) =>
+      apiFetch<void>(`/tours/${tourId}`, { method: 'DELETE' }),
+    onSuccess: (_, tourId) => {
+      setDeleteConfirmId(null);
+      setConflictBanner(null);
+      if (tourId === draftTourId) setDraftTourId(null);
+      qc.invalidateQueries({ queryKey: ['tours'] });
+    },
+    onError: (err) => {
+      setDeleteConfirmId(null);
+      if (err instanceof ApiClientError) {
+        setConflictBanner({ code: err.apiError.code, message: err.apiError.message, fields: err.apiError.fieldErrors || {} });
+      }
     },
   });
 
   const planMutation = useMutation({
     mutationFn: async () => {
-      const draft = await apiFetch<TourResponse>('/tours', { method: 'POST', body: JSON.stringify({ tourDate }) });
-      return apiFetch<TourResponse>(`/tours/${draft.id}/plan`, {
+      let id = draftTourId;
+      if (!id) {
+        const draft = await apiFetch<TourResponse>('/tours', { method: 'POST', body: JSON.stringify({ tourDate }) });
+        id = draft.id;
+        setDraftTourId(id);
+      }
+      return apiFetch<TourResponse>(`/tours/${id}/plan`, {
         method: 'POST',
         body: JSON.stringify({
           teamLeaderId,
           vehicleIds: selectedVehicles,
           workerIds: selectedWorkers,
           binIds: selectedBins,
-          stops: selectedRequests.map((id, i) => ({ harvestRequestId: id, sequence: i + 1 })),
+          stops: selectedRequests.map((reqId, i) => ({ harvestRequestId: reqId, sequence: i + 1 })),
         }),
       });
     },
     onSuccess: () => {
       setConflictBanner(null);
+      setDraftTourId(null);
       setSelectedRequests([]);
       qc.invalidateQueries({ queryKey: ['tours'] });
       qc.invalidateQueries({ queryKey: ['approved-requests'] });
@@ -76,6 +117,7 @@ export function TourPlannerPage() {
     },
     onError: (err) => {
       if (err instanceof ApiClientError) {
+        if (err.apiError.status === 404) setDraftTourId(null);
         setConflictBanner({ code: err.apiError.code, message: err.apiError.message, fields: err.apiError.fieldErrors || {} });
       }
     },
@@ -118,7 +160,10 @@ export function TourPlannerPage() {
               id="tourDate"
               type="date"
               value={tourDate}
-              onChange={(e) => setTourDate(e.target.value)}
+              onChange={(e) => {
+                setTourDate(e.target.value);
+                setDraftTourId(null);
+              }}
               className="w-full h-9 px-3 rounded-lg glass-strong text-sm text-olive-900 outline-none"
             />
           </div>
@@ -222,52 +267,142 @@ export function TourPlannerPage() {
         </button>
       </GlassCard>
 
-      <GlassCard className="p-5 lg:col-span-5">
-        <h2 className="font-display font-semibold text-base text-olive-900 mb-3">
-          Tournées planifiées ({toursQuery.data?.totalElements ?? 0})
-        </h2>
-        <div className="space-y-2.5">
-          {toursQuery.data?.content.map((t) => (
-            <GlassCard key={t.id} variant="subtle" hover className="p-3.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-sm text-olive-900 tabnum">Tournée du {t.tourDate}</span>
-                <div className="flex items-center gap-2">
-                  <StatusBadge style={tourStatusStyles[t.status]} size="sm" />
-                  {(t.status === 'DRAFT' || t.status === 'PLANNED') && (
-                    cancelConfirmId === t.id ? (
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-xs text-[#b33a3a]">Confirmer ?</span>
+      <GlassCard className="p-5 lg:col-span-5 flex flex-col justify-between gap-4">
+        <div>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <h2 className="font-display font-semibold text-base text-olive-900">
+              Tournées ({toursQuery.data?.totalElements ?? 0})
+            </h2>
+            <select
+              aria-label="Filtrer les tournées par statut"
+              value={tourFilter}
+              onChange={(e) => {
+                setTourFilter(e.target.value as 'ALL' | TourStatus);
+                setToursPage(0);
+              }}
+              className="h-8 px-2.5 rounded-lg glass-strong text-xs text-olive-900 outline-none"
+            >
+              <option value="ALL">Tous les statuts</option>
+              <option value="PLANNED">Planifiées</option>
+              <option value="IN_PROGRESS">En cours</option>
+              <option value="COMPLETED">Terminées</option>
+              <option value="DRAFT">Brouillons</option>
+              <option value="CANCELLED">Annulées</option>
+            </select>
+          </div>
+
+          {toursQuery.isLoading && (
+            <p className="text-xs text-olive-700/70">Chargement des tournées…</p>
+          )}
+          {!toursQuery.isLoading && (toursQuery.data?.content.length ?? 0) === 0 && (
+            <p className="text-xs text-olive-700/70 py-4 text-center">Aucune tournée pour ce filtre.</p>
+          )}
+
+          <div className="space-y-2.5">
+            {toursQuery.data?.content.map((t) => (
+              <GlassCard key={t.id} variant="subtle" hover className="p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-sm text-olive-900 tabnum">Tournée du {t.tourDate}</span>
+                  <div className="flex items-center gap-1.5">
+                    <StatusBadge style={tourStatusStyles[t.status]} size="sm" />
+                    {(t.status === 'DRAFT' || t.status === 'PLANNED') && (
+                      cancelConfirmId === t.id ? (
+                        <div className="flex items-center gap-1">
+                          <span className="text-[11px] text-[#b33a3a]">Annuler ?</span>
+                          <button
+                            onClick={() => cancelMutation.mutate(t.id)}
+                            disabled={cancelMutation.isPending}
+                            className="px-2 py-0.5 rounded text-xs font-semibold bg-[#b33a3a] text-white disabled:opacity-60 cursor-pointer"
+                          >
+                            Oui
+                          </button>
+                          <button
+                            onClick={() => setCancelConfirmId(null)}
+                            className="px-2 py-0.5 rounded text-xs font-semibold bg-white/60 text-olive-800 cursor-pointer"
+                          >
+                            Non
+                          </button>
+                        </div>
+                      ) : (
                         <button
-                          onClick={() => cancelMutation.mutate(t.id)}
-                          disabled={cancelMutation.isPending}
-                          className="px-2 py-0.5 rounded text-xs font-semibold bg-[#b33a3a] text-white disabled:opacity-60 cursor-pointer"
+                          onClick={() => {
+                            setDeleteConfirmId(null);
+                            setCancelConfirmId(t.id);
+                          }}
+                          className="px-2 py-0.5 rounded text-xs font-medium text-[#b33a3a] hover:bg-[#fee2e2] transition-colors cursor-pointer"
                         >
-                          Oui
+                          Annuler
                         </button>
+                      )
+                    )}
+                    {(t.status === 'DRAFT' || t.status === 'CANCELLED') && (
+                      deleteConfirmId === t.id ? (
+                        <div className="flex items-center gap-1">
+                          <span className="text-[11px] text-[#b33a3a]">Suppr. ?</span>
+                          <button
+                            onClick={() => deleteMutation.mutate(t.id)}
+                            disabled={deleteMutation.isPending}
+                            className="px-2 py-0.5 rounded text-xs font-semibold bg-[#b33a3a] text-white disabled:opacity-60 cursor-pointer"
+                          >
+                            Oui
+                          </button>
+                          <button
+                            onClick={() => setDeleteConfirmId(null)}
+                            className="px-2 py-0.5 rounded text-xs font-semibold bg-white/60 text-olive-800 cursor-pointer"
+                          >
+                            Non
+                          </button>
+                        </div>
+                      ) : (
                         <button
-                          onClick={() => setCancelConfirmId(null)}
-                          className="px-2 py-0.5 rounded text-xs font-semibold bg-white/60 text-olive-800 cursor-pointer"
+                          type="button"
+                          title="Supprimer cette tournée"
+                          aria-label="Supprimer cette tournée"
+                          onClick={() => {
+                            setCancelConfirmId(null);
+                            setDeleteConfirmId(t.id);
+                          }}
+                          className="p-1 rounded text-[#b33a3a] hover:bg-[#fee2e2] transition-colors cursor-pointer"
                         >
-                          Non
+                          <Trash2 className="h-3.5 w-3.5" />
                         </button>
-                      </div>
-                    ) : (
-                      <button
-                        onClick={() => setCancelConfirmId(t.id)}
-                        className="px-2 py-0.5 rounded text-xs font-medium text-[#b33a3a] hover:bg-[#fee2e2] transition-colors cursor-pointer"
-                      >
-                        Annuler
-                      </button>
-                    )
-                  )}
+                      )
+                    )}
+                  </div>
                 </div>
-              </div>
-              <p className="text-xs text-olive-700/80 mt-1 tabnum">
-                {t.stops.length} arrêt(s) · {t.vehicleIds.length} véhicule(s) · {t.workerIds.length} ouvrier(s) · {t.binIds.length} benne(s)
-              </p>
-            </GlassCard>
-          ))}
+                <p className="text-xs text-olive-700/80 mt-1 tabnum">
+                  {t.stops.length} arrêt(s) · {t.vehicleIds.length} véhicule(s) · {t.workerIds.length} ouvrier(s) · {t.binIds.length} benne(s)
+                </p>
+              </GlassCard>
+            ))}
+          </div>
         </div>
+
+        {(toursQuery.data?.totalPages ?? 0) > 1 && (
+          <div className="flex items-center justify-between pt-3 border-t border-olive-900/10">
+            <button
+              type="button"
+              onClick={() => setToursPage((p) => Math.max(0, p - 1))}
+              disabled={toursPage === 0}
+              className="inline-flex items-center gap-1 px-2.5 h-8 rounded-lg glass-subtle text-xs font-semibold text-olive-900 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+            >
+              <ChevronLeft className="h-3.5 w-3.5" />
+              Précédent
+            </button>
+            <span className="text-xs text-olive-800 font-medium tabnum">
+              Page {toursPage + 1} / {toursQuery.data?.totalPages ?? 1}
+            </span>
+            <button
+              type="button"
+              onClick={() => setToursPage((p) => Math.min((toursQuery.data?.totalPages ?? 1) - 1, p + 1))}
+              disabled={toursPage + 1 >= (toursQuery.data?.totalPages ?? 1)}
+              className="inline-flex items-center gap-1 px-2.5 h-8 rounded-lg glass-subtle text-xs font-semibold text-olive-900 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+            >
+              Suivant
+              <ChevronRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
       </GlassCard>
     </div>
   );

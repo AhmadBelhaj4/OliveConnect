@@ -16,14 +16,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState<boolean>(Boolean(tokenStore.get()));
 
   useEffect(() => {
-    if (!tokenStore.get()) return;
-    apiFetch<UserResponse>('/users/me')
-      .then(setUser)
-      .catch(() => {
-        tokenStore.clear();
-        setUser(null);
-      })
-      .finally(() => setLoading(false));
+    const onUnauthorized = () => {
+      tokenStore.clear();
+      setUser(null);
+    };
+    window.addEventListener('oliveconnect:unauthorized', onUnauthorized);
+
+    if (tokenStore.get()) {
+      apiFetch<UserResponse>('/users/me')
+        .then(setUser)
+        .catch(() => {
+          tokenStore.clear();
+          setUser(null);
+        })
+        .finally(() => setLoading(false));
+    }
+
+    return () => window.removeEventListener('oliveconnect:unauthorized', onUnauthorized);
   }, []);
 
   const login = async (req: LoginRequest) => {

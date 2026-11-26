@@ -46,8 +46,12 @@ public class JwtService {
     public Optional<AuthUser> parse(String token) {
         try {
             Claims c = Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload();
-            return Optional.of(new AuthUser(c.getSubject(), c.get("email", String.class),
-                    Role.valueOf(c.get("role", String.class))));
+            String subject = c.getSubject();
+            String roleStr = c.get("role", String.class);
+            if (subject == null || subject.isBlank() || roleStr == null || roleStr.isBlank()) {
+                return Optional.empty();
+            }
+            return Optional.of(new AuthUser(subject, c.get("email", String.class), Role.valueOf(roleStr)));
         } catch (JwtException | IllegalArgumentException e) {
             return Optional.empty();
         }

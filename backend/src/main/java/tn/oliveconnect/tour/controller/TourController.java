@@ -8,6 +8,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+import tn.oliveconnect.common.enums.TourStatus;
 import tn.oliveconnect.common.web.PageResponse;
 import tn.oliveconnect.security.AuthUser;
 import tn.oliveconnect.tour.dto.TourDtos.*;
@@ -28,8 +29,9 @@ public class TourController {
     @GetMapping
     @PreAuthorize("hasAnyRole('COLLECTION_MANAGER','LOGISTICS_MANAGER','ADMIN','TEAM_LEADER','PRESS_MANAGER')")
     public PageResponse<TourResponse> list(@AuthenticationPrincipal AuthUser me,
+            @RequestParam(required = false) TourStatus status,
             @PageableDefault(size = 20, sort = "tourDate", direction = Sort.Direction.DESC) Pageable pageable) {
-        return service.list(me, pageable);
+        return service.list(me, status, pageable);
     }
 
     @GetMapping("/{id}")
@@ -66,4 +68,11 @@ public class TourController {
     @PostMapping("/{id}/cancel")
     @PreAuthorize("hasRole('COLLECTION_MANAGER')")
     public TourResponse cancel(@PathVariable String id) { return service.cancel(id); }
+
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize("hasAnyRole('COLLECTION_MANAGER','ADMIN')")
+    public void delete(@PathVariable String id) {
+        service.delete(id);
+    }
 }

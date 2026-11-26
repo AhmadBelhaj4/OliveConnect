@@ -8,6 +8,8 @@ import java.time.Instant;
 import java.util.*;
 import org.bson.Document;
 import org.bson.types.ObjectId;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.mongodb.core.MongoTemplate;
@@ -29,6 +31,7 @@ import tn.oliveconnect.user.repository.UserRepository;
 @Service
 public class ImportService {
 
+    private static final Logger log = LoggerFactory.getLogger(ImportService.class);
     private static final int MAX_ERRORS = 100;
     private final ImportJobRepository jobs;
     private final UserRepository users;
@@ -88,7 +91,10 @@ public class ImportService {
                 if (errors.size() < MAX_ERRORS) errors.add(new RowError(rowNum, ex.field, ex.getMessage()));
             } catch (Exception ex) {
                 rejected++;
-                if (errors.size() < MAX_ERRORS) errors.add(new RowError(rowNum, "row", ex.getMessage()));
+                log.warn("Erreur inattendue ligne {} (type={}) : {}", rowNum, type, ex.getMessage());
+                if (errors.size() < MAX_ERRORS) {
+                    errors.add(new RowError(rowNum, "row", "Ligne invalide ou contrainte non respectée"));
+                }
             }
         }
 

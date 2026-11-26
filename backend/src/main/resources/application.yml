@@ -9,6 +9,10 @@ spring:
       max-file-size: 5MB
       max-request-size: 5MB
   data:
+    web:
+      pageable:
+        max-page-size: 100
+        default-page-size: 20
     mongodb:
       uri: ${MONGODB_URI:mongodb://oliveconnect:change-me@localhost:27017/oliveconnect?authSource=admin}
       auto-index-creation: false
@@ -35,4 +39,4 @@ management:
         include: health,info,metrics
   endpoint:
     health:
-      show-details: always
+      show-details: when-authorized

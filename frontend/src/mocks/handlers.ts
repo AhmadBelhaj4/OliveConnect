@@ -602,6 +602,94 @@ export const handlers = [
       { status: 201 },
     ),
   ),
+
+  http.get('/api/v1/users/team-leaders', () =>
+    HttpResponse.json(Object.values(DEMO_USERS).filter((u) => u.role === 'TEAM_LEADER')),
+  ),
+
+  http.get('/api/v1/resources/bins', () =>
+    HttpResponse.json({
+      content: [
+        { id: 'bin-01', code: 'BIN-01', capacityKg: 500, status: 'AVAILABLE' },
+        { id: 'bin-02', code: 'BIN-02', capacityKg: 600, status: 'AVAILABLE' },
+      ],
+      page: 0,
+      size: 20,
+      totalElements: 2,
+      totalPages: 1,
+    }),
+  ),
+
+  http.post('/api/v1/tours/:id/cancel', ({ params }) =>
+    HttpResponse.json({
+      id: params.id,
+      tourDate: new Date(Date.now() + 86400000).toISOString().slice(0, 10),
+      status: 'CANCELLED',
+      teamLeaderId: DEMO_USERS['leader@example.test']?.id ?? '6741ab00e4b0a1b2c3d4e502',
+      vehicleIds: [],
+      workerIds: [],
+      binIds: [],
+      stops: [],
+      startedAt: null,
+      completedAt: null,
+      createdAt: new Date().toISOString(),
+    }),
+  ),
+
+  http.delete('/api/v1/tours/:id', () => new HttpResponse(null, { status: 204 })),
+
+  http.post('/api/v1/alerts/:id/acknowledge', ({ params }) =>
+    HttpResponse.json({
+      id: params.id,
+      farmerId: '6741a0c2e4b0a1b2c3d4e5f6',
+      orchardId: '6741a100e4b0a1b2c3d4e501',
+      type: 'PEST',
+      description: 'Alerte prise en charge',
+      location: { type: 'Point', coordinates: [10.76, 34.73] },
+      priority: 'HIGH',
+      status: 'ACKNOWLEDGED',
+      createdAt: new Date().toISOString(),
+      acknowledgedAt: new Date().toISOString(),
+      resolvedAt: null,
+      resolutionNote: null,
+    }),
+  ),
+
+  http.post('/api/v1/alerts/:id/resolve', async ({ params, request }) => {
+    const body = (await request.json().catch(() => ({}))) as { note?: string };
+    return HttpResponse.json({
+      id: params.id,
+      farmerId: '6741a0c2e4b0a1b2c3d4e5f6',
+      orchardId: '6741a100e4b0a1b2c3d4e501',
+      type: 'PEST',
+      description: 'Alerte résolue',
+      location: { type: 'Point', coordinates: [10.76, 34.73] },
+      priority: 'HIGH',
+      status: 'RESOLVED',
+      createdAt: new Date().toISOString(),
+      acknowledgedAt: new Date().toISOString(),
+      resolvedAt: new Date().toISOString(),
+      resolutionNote: body.note ?? 'Résolu',
+    });
+  }),
+
+  http.post('/api/v1/alerts/:id/dismiss', async ({ params, request }) => {
+    const body = (await request.json().catch(() => ({}))) as { reason?: string };
+    return HttpResponse.json({
+      id: params.id,
+      farmerId: '6741a0c2e4b0a1b2c3d4e5f6',
+      orchardId: '6741a100e4b0a1b2c3d4e501',
+      type: 'PEST',
+      description: 'Alerte écartée',
+      location: { type: 'Point', coordinates: [10.76, 34.73] },
+      priority: 'HIGH',
+      status: 'DISMISSED',
+      createdAt: new Date().toISOString(),
+      acknowledgedAt: null,
+      resolvedAt: new Date().toISOString(),
+      resolutionNote: body.reason ?? 'Écartée',
+    });
+  }),
 ];
 
 export const SEEDED_ACCOUNTS: { label: string; email: string; role: Role }[] = Object.values(DEMO_USERS).map((u) => ({

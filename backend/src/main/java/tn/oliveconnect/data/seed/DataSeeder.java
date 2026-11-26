@@ -59,12 +59,19 @@ public class DataSeeder implements ApplicationRunner {
     public void run(ApplicationArguments args) {
         List<String> raw = Arrays.asList(args.getSourceArgs());
         boolean requested = args.containsOption("seed") || raw.contains("--seed") || raw.contains("seed");
-        if (!requested) return;
+        boolean forceReset = args.containsOption("reset-seed") || raw.contains("--reset-seed");
+        if (!requested && !forceReset) return;
+
+        if (!forceReset && users.count() > 0) {
+            log.info("Base déjà peuplée ({} utilisateurs) — seed ignoré pour préserver vos données. Passez --reset-seed pour réinitialiser.", users.count());
+            return;
+        }
 
         int farmersCount = parseFarmersCount(args, raw);
         log.info("Seed OliveConnect démarré (--farmers={})...", farmersCount);
 
-        for (String col : List.of("users", "orchards", "harvest_requests", "workers", "vehicles", "bins", "equipment", "presses")) {
+        for (String col : List.of("users", "orchards", "harvest_requests", "workers", "vehicles", "bins", "equipment", "presses",
+                "tours", "press_receptions", "field_alerts", "notifications", "audit_events")) {
             mongo.getCollection(col).deleteMany(new Document());
         }
 

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   Map,
   TreePine,
@@ -22,6 +22,7 @@ import {
 import { useAuth } from '../features/auth/AuthContext';
 import { GlassCard } from '../components/GlassCard';
 import { GuidedTourModal } from '../components/GuidedTourModal';
+import { ErrorBoundary } from '../components/ErrorBoundary';
 import { cn } from '../lib/utils';
 import type { Role } from '../types/contract';
 import oliveLogo from '../assets/olive-logo.png';
@@ -52,6 +53,7 @@ const MENU_ITEMS: MenuItem[] = [
 export function Layout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const visibleItems = MENU_ITEMS.filter(
@@ -194,7 +196,9 @@ export function Layout() {
 
         {/* Main Routed Page Content */}
         <main className="flex-1 min-w-0">
-          <Outlet />
+          <ErrorBoundary key={location.pathname}>
+            <Outlet />
+          </ErrorBoundary>
         </main>
       </div>
 

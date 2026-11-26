@@ -33,6 +33,7 @@ export function FarmerTrackingPage() {
   const markRead = useMutation({
     mutationFn: (id: string) => apiFetch<NotificationResponse>(`/notifications/${id}/read`, { method: 'POST' }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['notifications'] }),
+    onError: (err) => setErrorMsg(err instanceof ApiClientError ? err.apiError.message : 'Erreur notification'),
   });
 
   const createAlert = useMutation({
@@ -159,7 +160,9 @@ export function FarmerTrackingPage() {
                 <div className="text-xs font-semibold text-olive-900">{n.type}</div>
                 <p className="text-sm text-olive-800">{n.message}</p>
                 <div className="flex items-center justify-between mt-1.5">
-                  <span className="text-[11px] text-olive-700/70 tabnum">{n.createdAt.slice(0, 16).replace('T', ' ')}</span>
+                  <span className="text-[11px] text-olive-700/70 tabnum">
+                    {n.createdAt ? n.createdAt.slice(0, 16).replace('T', ' ') : '—'}
+                  </span>
                   {!n.readAt && (
                     <button onClick={() => markRead.mutate(n.id)} className="px-2.5 py-0.5 rounded-md bg-olive-600/15 text-olive-900 text-[11px] font-medium hover:bg-olive-600 hover:text-cream-50">
                       Marquer lu

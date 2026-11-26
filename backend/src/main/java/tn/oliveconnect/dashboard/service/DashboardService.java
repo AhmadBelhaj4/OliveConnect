@@ -179,7 +179,7 @@ public class DashboardService {
     private void validateRange(LocalDate from, LocalDate to) {
         if (from == null || to == null) throw ApiException.validation("from", "from et to obligatoires");
         if (from.isAfter(to)) throw ApiException.validation("from", "from doit être <= to");
-        if (ChronoUnit.DAYS.between(from, to) > 366) {
+        if (ChronoUnit.DAYS.between(from, to) >= 366) {
             throw ApiException.validation("to", "Période maximale autorisée : 366 jours");
         }
     }

@@ -3,6 +3,8 @@
 # ============================================================
 
 # 1. Backend (Spring Boot):
+# Note : --seed initialise uniquement si la base est vide (vos données sont conservées).
+# Pour tout réinitialiser volontairement, utilisez --reset-seed à la place de --seed.
 cd backend
 ./mvnw spring-boot:run -Dspring-boot.run.arguments="--seed --farmers=20"
 

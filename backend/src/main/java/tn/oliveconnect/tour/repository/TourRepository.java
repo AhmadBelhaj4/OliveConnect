@@ -12,5 +12,8 @@ import tn.oliveconnect.tour.document.TourDocument;
 public interface TourRepository extends MongoRepository<TourDocument, String> {
     List<TourDocument> findByTourDateAndStatusNot(LocalDate tourDate, TourStatus excludedStatus);
     Page<TourDocument> findByTeamLeaderId(String teamLeaderId, Pageable pageable);
+    Page<TourDocument> findByStatus(TourStatus status, Pageable pageable);
+    Page<TourDocument> findByStatusNot(TourStatus excludedStatus, Pageable pageable);
+    Page<TourDocument> findByTeamLeaderIdAndStatus(String teamLeaderId, TourStatus status, Pageable pageable);
     Optional<TourDocument> findByStopsHarvestRequestIdAndStatusNot(String harvestRequestId, TourStatus excludedStatus);
 }

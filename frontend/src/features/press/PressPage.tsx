@@ -4,6 +4,7 @@ import { ClipboardCheck, Factory } from 'lucide-react';
 import { ApiClientError, apiFetch } from '../../api/http';
 import { GlassCard } from '../../components/GlassCard';
 import { StatusBadge } from '../../components/StatusBadge';
+import { useAuth } from '../auth/AuthContext';
 import { qualityGradeStyles } from '../_shared/statusStyles';
 import type {
   BinResponse,
@@ -16,6 +17,9 @@ import type {
 
 export function PressPage() {
   const qc = useQueryClient();
+  const { user } = useAuth();
+  const canManagePress = user?.role === 'PRESS_MANAGER';
+
   const [tourId, setTourId] = useState('');
   const [binId, setBinId] = useState('');
   const [pressId, setPressId] = useState('');
@@ -35,10 +39,12 @@ export function PressPage() {
   const toursQuery = useQuery({
     queryKey: ['tours-for-press'],
     queryFn: () => apiFetch<PageResponse<TourResponse>>('/tours?size=100'),
+    enabled: canManagePress,
   });
   const binsQuery = useQuery({
     queryKey: ['bins-for-press'],
     queryFn: () => apiFetch<PageResponse<BinResponse>>('/resources/bins?size=100'),
+    enabled: canManagePress,
   });
 
   const eligibleTours = (toursQuery.data?.content ?? []).filter(
@@ -83,11 +89,16 @@ export function PressPage() {
         method: 'PATCH',
         body: JSON.stringify({ availableCapacityKg }),
       }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['presses'] }),
+    onSuccess: () => {
+      setErrorMsg(null);
+      qc.invalidateQueries({ queryKey: ['presses'] });
+    },
+    onError: (err) => setErrorMsg(err instanceof ApiClientError ? err.apiError.message : 'Erreur capacité'),
   });
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      {canManagePress && (
       <GlassCard className="p-5 lg:col-span-5 space-y-3">
         <div className="flex items-center gap-2.5 mb-2">
           <div className="h-9 w-9 rounded-lg bg-olive-600/15 text-olive-700 grid place-items-center">
@@ -193,8 +204,14 @@ export function PressPage() {
           {recordMutation.isPending ? 'Enregistrement…' : 'Confirmer la réception'}
         </button>
       </GlassCard>
+      )}
 
-      <div className="lg:col-span-7 space-y-4">
+      <div className={`${canManagePress ? 'lg:col-span-7' : 'lg:col-span-12'} space-y-4`}>
+        {!canManagePress && (
+          <div className="px-4 py-2.5 rounded-xl glass-subtle text-xs text-olive-800 font-medium">
+            Mode consultation ({user?.role}) — Seul le responsable pressoir (<code>PRESS_MANAGER</code>) peut enregistrer une réception ou modifier les capacités.
+          </div>
+        )}
         <GlassCard className="p-5">
           <div className="flex items-center gap-2 mb-3">
             <Factory className="h-4 w-4 text-olive-700" />
@@ -207,12 +224,14 @@ export function PressPage() {
                 <div key={p.id} className="p-3.5 rounded-xl glass-subtle">
                   <div className="flex items-center justify-between gap-2 mb-1.5">
                     <span className="font-semibold text-sm text-olive-900">{p.name}</span>
-                    <button
-                      onClick={() => capacityMutation.mutate({ id: p.id, availableCapacityKg: Math.max(0, p.availableCapacityKg - 1000) })}
-                      className="px-2.5 py-1 rounded-md glass text-xs font-medium text-olive-800 hover:bg-olive-600/10"
-                    >
-                      -1 000 kg
-                    </button>
+                    {canManagePress && (
+                      <button
+                        onClick={() => capacityMutation.mutate({ id: p.id, availableCapacityKg: Math.max(0, p.availableCapacityKg - 1000) })}
+                        className="px-2.5 py-1 rounded-md glass text-xs font-medium text-olive-800 hover:bg-olive-600/10 cursor-pointer"
+                      >
+                        -1 000 kg
+                      </button>
+                    )}
                   </div>
                   <div className="h-2 rounded-full bg-olive-900/10 overflow-hidden">
                     <div className="h-full rounded-full bg-olive-600 transition-all" style={{ width: `${pct}%` }} />
@@ -235,7 +254,9 @@ export function PressPage() {
               <div key={r.id} className="p-3 rounded-lg glass-subtle flex items-center justify-between gap-2">
                 <div className="tabnum">
                   <strong className="text-sm text-olive-900">{r.weightKg} kg</strong>
-                  <span className="text-xs text-olive-700/75 ml-2">{r.receivedAt.slice(0, 16).replace('T', ' ')}</span>
+                  <span className="text-xs text-olive-700/75 ml-2">
+                    {r.receivedAt ? r.receivedAt.slice(0, 16).replace('T', ' ') : '—'}
+                  </span>
                 </div>
                 <StatusBadge style={qualityGradeStyles[r.qualityGrade]} size="sm" />
               </div>
