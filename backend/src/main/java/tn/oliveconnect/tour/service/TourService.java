@@ -1,12 +1,15 @@
 package tn.oliveconnect.tour.service;
 
+import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.*;
 import java.util.stream.Collectors;
 import org.bson.Document;
 import org.bson.types.ObjectId;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
@@ -15,6 +18,7 @@ import tn.oliveconnect.common.enums.*;
 import tn.oliveconnect.common.error.ApiException;
 import tn.oliveconnect.common.error.ErrorCode;
 import tn.oliveconnect.common.facade.*;
+import tn.oliveconnect.common.web.GeoPointDto;
 import tn.oliveconnect.common.web.PageResponse;
 import tn.oliveconnect.resource.document.*;
 import tn.oliveconnect.resource.repository.*;
@@ -22,11 +26,13 @@ import tn.oliveconnect.security.AuthUser;
 import tn.oliveconnect.tour.document.TourDocument;
 import tn.oliveconnect.tour.dto.TourDtos.*;
 import tn.oliveconnect.tour.repository.TourRepository;
+import tn.oliveconnect.tour.repository.TourSearchRepository;
 
 @Service
 public class TourService {
 
     private final TourRepository tours;
+    private final TourSearchRepository searchRepo;
     private final WorkerRepository workers;
     private final VehicleRepository vehicles;
     private final BinRepository bins;
@@ -36,12 +42,13 @@ public class TourService {
     private final CacheInvalidator cache;
     private final Object planLock = new Object();
 
-    public TourService(TourRepository tours, WorkerRepository workers, VehicleRepository vehicles,
-                       BinRepository bins, MongoTemplate mongo, HarvestRequestFacade harvestRequests,
-                       NotificationFacade notifications, CacheInvalidator cache) {
-        this.tours = tours; this.workers = workers; this.vehicles = vehicles; this.bins = bins;
-        this.mongo = mongo; this.harvestRequests = harvestRequests; this.notifications = notifications;
-        this.cache = cache;
+    public TourService(TourRepository tours, TourSearchRepository searchRepo, WorkerRepository workers,
+                       VehicleRepository vehicles, BinRepository bins, MongoTemplate mongo,
+                       HarvestRequestFacade harvestRequests, NotificationFacade notifications,
+                       CacheInvalidator cache) {
+        this.tours = tours; this.searchRepo = searchRepo; this.workers = workers;
+        this.vehicles = vehicles; this.bins = bins; this.mongo = mongo;
+        this.harvestRequests = harvestRequests; this.notifications = notifications; this.cache = cache;
     }
 
     // --- B8 : créer DRAFT -------------------------------------------------------
@@ -134,20 +141,16 @@ public class TourService {
 
     // --- B9 : lectures ----------------------------------------------------------
     public PageResponse<TourResponse> list(AuthUser me, Pageable pageable) {
-        return list(me, null, pageable);
+        return list(me, null, null, null, pageable);
     }
 
     public PageResponse<TourResponse> list(AuthUser me, TourStatus status, Pageable pageable) {
-        Page<TourDocument> page;
-        if (me.hasRole(Role.TEAM_LEADER)) {
-            page = status != null
-                    ? tours.findByTeamLeaderIdAndStatus(me.id(), status, pageable)
-                    : tours.findByTeamLeaderId(me.id(), pageable);
-        } else {
-            page = status != null
-                    ? tours.findByStatus(status, pageable)
-                    : tours.findAll(pageable);
-        }
+        return list(me, status, null, null, pageable);
+    }
+
+    public PageResponse<TourResponse> list(AuthUser me, TourStatus status, LocalDate date,
+                                           String teamLeaderId, Pageable pageable) {
+        Page<TourDocument> page = searchRepo.search(me, status, date, teamLeaderId, pageable);
         return PageResponse.from(page, TourResponse::from);
     }
 
@@ -157,6 +160,156 @@ public class TourService {
             throw ApiException.notFound("Tournée introuvable.");   // §3.4 propriété -> 404
         }
         return TourResponse.from(t);
+    }
+
+    public TourDetailsResponse details(AuthUser me, String id) {
+        TourDocument t = tours.findById(id).orElseThrow(() -> ApiException.notFound("Tournée introuvable."));
+        if (me.hasRole(Role.TEAM_LEADER) && !me.id().equals(t.getTeamLeaderId())) {
+            throw ApiException.notFound("Tournée introuvable.");
+        }
+
+        // Chef d'équipe
+        TourLeaderSummary leader = null;
+        if (t.getTeamLeaderId() != null) {
+            Document u = findDocById("users", t.getTeamLeaderId());
+            leader = u != null
+                    ? new TourLeaderSummary(t.getTeamLeaderId(), u.getString("fullName"), u.getString("phone"))
+                    : new TourLeaderSummary(t.getTeamLeaderId(), "(supprimé)", null);
+        }
+
+        // Véhicules
+        Map<String, VehicleDocument> vehicleMap = vehicles.findAllById(t.getVehicleIds()).stream()
+                .collect(Collectors.toMap(VehicleDocument::getId, v -> v));
+        List<TourVehicleSummary> vehicleList = t.getVehicleIds().stream().map(vid -> {
+            VehicleDocument v = vehicleMap.get(vid);
+            return v != null
+                    ? new TourVehicleSummary(v.getId(), v.getType(), v.getRegistration(), v.getCapacityKg(), v.getStatus())
+                    : new TourVehicleSummary(vid, null, "(supprimé)", 0, null);
+        }).toList();
+
+        // Ouvriers
+        Map<String, WorkerDocument> workerMap = workers.findAllById(t.getWorkerIds()).stream()
+                .collect(Collectors.toMap(WorkerDocument::getId, w -> w));
+        List<TourWorkerSummary> workerList = t.getWorkerIds().stream().map(wid -> {
+            WorkerDocument w = workerMap.get(wid);
+            return w != null
+                    ? new TourWorkerSummary(w.getId(), w.getFullName(), w.getPhone(),
+                            w.getSkills() != null ? w.getSkills() : List.of(), w.getStatus())
+                    : new TourWorkerSummary(wid, "(supprimé)", null, List.of(), null);
+        }).toList();
+
+        // Bennes
+        Map<String, BinDocument> binMap = bins.findAllById(t.getBinIds()).stream()
+                .collect(Collectors.toMap(BinDocument::getId, b -> b));
+        List<TourBinSummary> binList = t.getBinIds().stream().map(bid -> {
+            BinDocument b = binMap.get(bid);
+            return b != null
+                    ? new TourBinSummary(b.getId(), b.getCode(), b.getCapacityKg(), b.getStatus())
+                    : new TourBinSummary(bid, "(supprimé)", 0, null);
+        }).toList();
+
+        // Arrêts (avec agriculteur + localisation verger)
+        Set<String> farmerIds = t.getStops().stream()
+                .map(TourDocument.TourStop::getFarmerId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<String, Document> farmerDocs = findDocsByIds("users", farmerIds);
+
+        Set<String> orchardIds = t.getStops().stream()
+                .map(TourDocument.TourStop::getOrchardId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<String, Document> orchardDocs = findDocsByIds("orchards", orchardIds);
+
+        List<TourStopDetailsResponse> stopDetails = t.getStops().stream()
+                .sorted(Comparator.comparingInt(TourDocument.TourStop::getSequence))
+                .map(s -> {
+                    Document farmer = s.getFarmerId() != null ? farmerDocs.get(s.getFarmerId()) : null;
+                    String farmerName = farmer != null ? farmer.getString("fullName") : "(supprimé)";
+                    String farmerPhone = farmer != null ? farmer.getString("phone") : null;
+                    Document orchard = s.getOrchardId() != null ? orchardDocs.get(s.getOrchardId()) : null;
+                    GeoPointDto loc = extractGeoPoint(orchard);
+                    return new TourStopDetailsResponse(
+                            s.getStopId(), s.getSequence(), s.getHarvestRequestId(),
+                            s.getOrchardId(), s.getOrchardName(), s.getFarmerId(),
+                            farmerName, farmerPhone, loc, s.getPlannedQuantityKg(),
+                            s.getActualQuantityKg(), s.getStatus(), s.getNote());
+                }).toList();
+
+        BigDecimal plannedKg = t.getStops().stream()
+                .map(TourDocument.TourStop::getPlannedQuantityKg)
+                .filter(Objects::nonNull)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal actualKg = t.getStops().stream()
+                .map(TourDocument.TourStop::getActualQuantityKg)
+                .filter(Objects::nonNull)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        int vehicleCapKg = vehicleList.stream()
+                .mapToInt(v -> v.capacityKg() != null ? v.capacityKg() : 0)
+                .sum();
+        int binCapKg = binList.stream()
+                .mapToInt(b -> b.capacityKg() != null ? b.capacityKg() : 0)
+                .sum();
+
+        return new TourDetailsResponse(
+                t.getId(), t.getTourDate(), t.getStatus(), t.getStartedAt(), t.getCompletedAt(),
+                leader, vehicleList, workerList, binList, stopDetails,
+                new TourTotalsResponse(plannedKg, actualKg, vehicleCapKg, binCapKg));
+    }
+
+    public List<LeaderAvailabilityResponse> leadersAvailability(LocalDate date) {
+        List<Document> leaderDocs = mongo.find(
+                new Query(Criteria.where("role").is("TEAM_LEADER").and("active").is(true))
+                        .with(Sort.by(Sort.Direction.ASC, "fullName")),
+                Document.class, "users");
+        Map<String, TourDocument> assignedByLeader = tours.findByTourDateAndStatusNot(date, TourStatus.CANCELLED)
+                .stream()
+                .filter(t -> t.getTeamLeaderId() != null)
+                .collect(Collectors.toMap(TourDocument::getTeamLeaderId, t -> t, (a, b) -> a));
+
+        return leaderDocs.stream().map(u -> {
+            Object idObj = u.get("_id");
+            String id = idObj != null ? idObj.toString() : "";
+            TourDocument assigned = assignedByLeader.get(id);
+            return new LeaderAvailabilityResponse(
+                    id,
+                    u.getString("fullName"),
+                    u.getString("phone"),
+                    assigned != null,
+                    assigned != null ? assigned.getId() : null,
+                    assigned != null ? assigned.getStatus() : null);
+        }).toList();
+    }
+
+    private Document findDocById(String collection, String id) {
+        if (id == null || !ObjectId.isValid(id)) return null;
+        return mongo.findOne(new Query(Criteria.where("_id").is(new ObjectId(id))), Document.class, collection);
+    }
+
+    private Map<String, Document> findDocsByIds(String collection, Collection<String> ids) {
+        List<ObjectId> objectIds = ids.stream()
+                .filter(ObjectId::isValid)
+                .map(ObjectId::new)
+                .toList();
+        if (objectIds.isEmpty()) return Map.of();
+        List<Document> docs = mongo.find(new Query(Criteria.where("_id").in(objectIds)), Document.class, collection);
+        Map<String, Document> map = new HashMap<>();
+        for (Document d : docs) {
+            Object idObj = d.get("_id");
+            if (idObj != null) map.put(idObj.toString(), d);
+        }
+        return map;
+    }
+
+    @SuppressWarnings("unchecked")
+    private GeoPointDto extractGeoPoint(Document orchard) {
+        if (orchard == null) return null;
+        Object locObj = orchard.get("location");
+        if (!(locObj instanceof Document locDoc)) return null;
+        Object coordsObj = locDoc.get("coordinates");
+        if (!(coordsObj instanceof List<?> coords) || coords.size() < 2) return null;
+        if (!(coords.get(0) instanceof Number lon) || !(coords.get(1) instanceof Number lat)) return null;
+        return new GeoPointDto("Point", List.of(lon.doubleValue(), lat.doubleValue()));
     }
 
     // --- B9 : démarrer PLANNED -> IN_PROGRESS -----------------------------------

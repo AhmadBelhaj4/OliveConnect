@@ -1,12 +1,13 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Inbox, X } from 'lucide-react';
+import { Check, Inbox, MapPin, X } from 'lucide-react';
 import { ApiClientError, apiFetch } from '../../api/http';
 import { GlassCard } from '../../components/GlassCard';
 import { StatusBadge } from '../../components/StatusBadge';
 import { harvestStatusStyles } from '../_shared/statusStyles';
 import { cn } from '../../lib/utils';
-import type { HarvestRequestResponse, HarvestStatus, PageResponse } from '../../types/contract';
+import type { HarvestRequestResponse, HarvestStatus, OrchardResponse, PageResponse } from '../../types/contract';
 
 const FILTERS: { value: HarvestStatus | ''; label: string }[] = [
   { value: 'SUBMITTED', label: 'À traiter' },
@@ -19,10 +20,12 @@ const FILTERS: { value: HarvestStatus | ''; label: string }[] = [
 
 export function CollectionRequestsPage() {
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const [statusFilter, setStatusFilter] = useState<HarvestStatus | ''>('SUBMITTED');
   const [rejectId, setRejectId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [locatingId, setLocatingId] = useState<string | null>(null);
 
   const query = useQuery({
     queryKey: ['collection-requests', statusFilter],
@@ -48,6 +51,25 @@ export function CollectionRequestsPage() {
     onError: (err) => setErrorMsg(err instanceof ApiClientError ? err.apiError.message : 'Erreur lors de la revue'),
   });
 
+  const openOrchardOnMap = async (r: HarvestRequestResponse) => {
+    setErrorMsg(null);
+    setLocatingId(r.id);
+    try {
+      const orchard = await apiFetch<OrchardResponse>(`/orchards/${r.orchardId}`);
+      const [lon, lat] = orchard.location.coordinates;
+      navigate(
+        `/map?lat=${lat}&lon=${lon}&zoom=17&orchard=${encodeURIComponent(r.orchardId)}&label=${encodeURIComponent(r.orchardName)}`,
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof ApiClientError ? err.apiError.message : 'Impossible de localiser ce verger.');
+    } finally {
+      setLocatingId(null);
+    }
+  };
+
+  const shouldIgnoreDblClick = (target: EventTarget | null) =>
+    target instanceof HTMLElement && Boolean(target.closest('button, input, select, textarea, a'));
+
   return (
     <GlassCard className="p-5">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
@@ -57,11 +79,12 @@ export function CollectionRequestsPage() {
           </div>
           <div>
             <h1 className="font-display font-bold text-xl text-olive-900">File des demandes de récolte</h1>
-            <p className="text-xs text-olive-700/75 tabnum">{query.data?.totalElements ?? 0} demande(s)</p>
+            <p className="text-xs text-olive-700/75 tabnum">
+              {query.data?.totalElements ?? 0} demande(s) · Double-clic : voir sur la carte
+            </p>
           </div>
         </div>
 
-        {/* Pilules de filtre style TopBar du prototype */}
         <div className="inline-flex flex-wrap rounded-lg glass-subtle p-0.5 gap-0.5">
           {FILTERS.map((f) => (
             <button
@@ -86,8 +109,17 @@ export function CollectionRequestsPage() {
 
       <div className="space-y-3">
         {query.data?.content.map((r) => (
-          <GlassCard key={r.id} variant="subtle" hover className="p-4">
-            <div className="flex flex-wrap items-start justify-between gap-2">
+          <GlassCard
+            key={r.id}
+            variant="subtle"
+            hover
+            title="Double-clic : voir sur la carte"
+            onDoubleClick={(e) => {
+              if (!shouldIgnoreDblClick(e.target)) void openOrchardOnMap(r);
+            }}
+            className="p-4 cursor-pointer"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-2 select-none" style={{ touchAction: 'manipulation' }}>
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="font-display font-semibold text-base text-olive-900">{r.orchardName}</span>
@@ -103,7 +135,19 @@ export function CollectionRequestsPage() {
                   {r.urgencyReason ? ` · Motif : ${r.urgencyReason}` : ''}
                 </p>
               </div>
-              <StatusBadge style={harvestStatusStyles[r.status]} />
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void openOrchardOnMap(r)}
+                  disabled={locatingId === r.id}
+                  title="Voir sur la carte"
+                  aria-label="Voir sur la carte"
+                  className="inline-flex items-center gap-1 px-2 h-7 rounded-lg glass text-[11px] font-medium text-olive-900 hover:bg-olive-600/15 cursor-pointer disabled:opacity-50"
+                >
+                  <MapPin className="h-3 w-3" /> {locatingId === r.id ? '…' : 'Carte'}
+                </button>
+                <StatusBadge style={harvestStatusStyles[r.status]} />
+              </div>
             </div>
 
             {r.status === 'SUBMITTED' && (

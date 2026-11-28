@@ -18,7 +18,7 @@ class ResourceIntegrationTest extends AbstractIntegrationTest {
         // 1. Worker (status omis -> AVAILABLE par défaut)
         String workerJson = mvc.perform(post("/api/v1/resources/workers").header("Authorization", logistics)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"fullName\":\"Ouvrier 01\",\"phone\":\"+216 00 000 000\",\"skills\":[\"PICKING\",\"TRACTOR\"]}"))
+                        .content("{\"fullName\":\"Ouvrier Un\",\"phone\":\"+216 98 111 222\",\"skills\":[\"PICKING\",\"TRACTOR\"]}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("AVAILABLE"))
                 .andReturn().getResponse().getContentAsString();
@@ -82,5 +82,46 @@ class ResourceIntegrationTest extends AbstractIntegrationTest {
         mvc.perform(get("/api/v1/resources/unknown").header("Authorization", logistics))
            .andExpect(status().isBadRequest())
            .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+    }
+
+    @Test
+    void validation_uniqueness_andDeleteGuards() throws Exception {
+        String logistics = bearer(Role.LOGISTICS_MANAGER, "val-lm@example.test");
+        String cm = bearer(Role.COLLECTION_MANAGER, "val-cm@example.test");
+
+        // Plaque invalide -> 400 + fieldErrors.registration
+        mvc.perform(post("/api/v1/resources/vehicles").header("Authorization", logistics)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"TRACTOR\",\"registration\":\"azerty\",\"capacityKg\":3000}"))
+           .andExpect(status().isBadRequest())
+           .andExpect(jsonPath("$.fieldErrors.registration").exists());
+
+        // Normalisation + unicité -> 201 puis 409
+        String vJson = mvc.perform(post("/api/v1/resources/vehicles").header("Authorization", logistics)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"TRACTOR\",\"registration\":\"321 tun 654\",\"capacityKg\":3000}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.registration").value("321 TUN 654"))
+                .andReturn().getResponse().getContentAsString();
+        String vId = JsonPath.read(vJson, "$.id");
+
+        mvc.perform(post("/api/v1/resources/vehicles").header("Authorization", logistics)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"TRUCK\",\"registration\":\"321 TUN 654\",\"capacityKg\":5000}"))
+           .andExpect(status().isConflict())
+           .andExpect(jsonPath("$.code").value("DUPLICATE_RESOURCE"));
+
+        // PATCH IN_USE interdit -> 400
+        mvc.perform(patch("/api/v1/resources/vehicles/" + vId).header("Authorization", logistics)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"IN_USE\"}"))
+           .andExpect(status().isBadRequest());
+
+        // DELETE par COLLECTION_MANAGER -> 403
+        mvc.perform(delete("/api/v1/resources/vehicles/" + vId).header("Authorization", cm))
+           .andExpect(status().isForbidden());
+
+        // DELETE libre -> 204
+        mvc.perform(delete("/api/v1/resources/vehicles/" + vId).header("Authorization", logistics))
+           .andExpect(status().isNoContent());
     }
 }

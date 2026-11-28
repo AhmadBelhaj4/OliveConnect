@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, Check, Circle, Clock, Inbox, MapPin, TriangleAlert, X } from 'lucide-react';
+import { Bell, Check, Circle, Clock, Inbox, MapPin, Trash2, TriangleAlert, X } from 'lucide-react';
 import { ApiClientError, apiFetch } from '../../api/http';
 import { GlassCard } from '../../components/GlassCard';
 import { StatusBadge } from '../../components/StatusBadge';
@@ -62,6 +62,7 @@ export function FarmerTrackingPage() {
   const [priority, setPriority] = useState<AlertPriority>('HIGH');
   const [description, setDescription] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [confirmDeleteScope, setConfirmDeleteScope] = useState<'read' | 'all' | null>(null);
 
   const orchardsQuery = useQuery({
     queryKey: ['orchards', 'mine'],
@@ -86,6 +87,28 @@ export function FarmerTrackingPage() {
     mutationFn: (id: string) => apiFetch<NotificationResponse>(`/notifications/${id}/read`, { method: 'POST' }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['notifications'] }),
     onError: (err) => setErrorMsg(err instanceof ApiClientError ? err.apiError.message : 'Erreur notification'),
+  });
+
+  const deleteOneNotif = useMutation({
+    mutationFn: (id: string) => apiFetch<void>(`/notifications/${id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      setErrorMsg(null);
+      qc.invalidateQueries({ queryKey: ['notifications'] });
+    },
+    onError: (err) => setErrorMsg(err instanceof ApiClientError ? err.apiError.message : 'Erreur suppression notification'),
+  });
+
+  const deleteScopeNotifs = useMutation({
+    mutationFn: (scope: 'read' | 'all') => apiFetch<void>(`/notifications?scope=${scope}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      setErrorMsg(null);
+      setConfirmDeleteScope(null);
+      qc.invalidateQueries({ queryKey: ['notifications'] });
+    },
+    onError: (err) => {
+      setConfirmDeleteScope(null);
+      setErrorMsg(err instanceof ApiClientError ? err.apiError.message : 'Erreur suppression notifications');
+    },
   });
 
   const createAlert = useMutation({
@@ -317,39 +340,115 @@ export function FarmerTrackingPage() {
 
       {/* Flux de notifications inspiré de ActivityFeed.tsx */}
       <GlassCard className="p-5 lg:col-span-6 self-start">
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-2">
-            <Bell className="h-4 w-4 text-olive-700" />
-            <h2 className="font-display font-semibold text-base text-olive-900">
-              Mes notifications ({notifsQuery.data?.totalElements ?? 0})
-            </h2>
-          </div>
-        </div>
-        {notifsQuery.data?.content.length === 0 && <p className="text-sm text-olive-700/70">Aucune notification.</p>}
-        <ol className="space-y-2.5">
-          {notifsQuery.data?.content.map((n) => (
-            <li
-              key={n.id}
-              className={`p-3 rounded-xl flex items-start gap-3 transition-colors ${n.readAt ? 'glass-subtle' : 'glass-strong border-l-4 border-l-olive-600'}`}
-            >
-              <NotificationIcon type={n.type} />
-              <div className="flex-1 min-w-0">
-                <div className="text-xs font-semibold text-olive-900">{n.type}</div>
-                <p className="text-sm text-olive-800">{n.message}</p>
-                <div className="flex items-center justify-between mt-1.5">
-                  <span className="text-[11px] text-olive-700/70 tabnum">
-                    {n.createdAt ? n.createdAt.slice(0, 16).replace('T', ' ') : '—'}
-                  </span>
-                  {!n.readAt && (
-                    <button onClick={() => markRead.mutate(n.id)} className="px-2.5 py-0.5 rounded-md bg-olive-600/15 text-olive-900 text-[11px] font-medium hover:bg-olive-600 hover:text-cream-50">
-                      Marquer lu
-                    </button>
+        {(() => {
+          const items = notifsQuery.data?.content ?? [];
+          const unreadCount = items.filter((n) => !n.readAt).length;
+          const readCount = items.filter((n) => Boolean(n.readAt)).length;
+          return (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <div className="flex items-center gap-2">
+                  <Bell className="h-4 w-4 text-olive-700" />
+                  <h2 className="font-display font-semibold text-base text-olive-900">
+                    Mes notifications ({notifsQuery.data?.totalElements ?? 0})
+                  </h2>
+                  {unreadCount > 0 && (
+                    <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-olive-600 text-cream-50 tabnum">
+                      {unreadCount} non lue{unreadCount > 1 ? 's' : ''}
+                    </span>
                   )}
                 </div>
+
+                {items.length > 0 && (
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {confirmDeleteScope ? (
+                      <div className="flex items-center gap-1.5 text-xs">
+                        <span className="text-[#b33a3a] font-medium">
+                          {confirmDeleteScope === 'read' ? 'Supprimer les lues ?' : 'Tout supprimer ?'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => deleteScopeNotifs.mutate(confirmDeleteScope)}
+                          disabled={deleteScopeNotifs.isPending}
+                          className="px-2 py-0.5 rounded bg-[#b33a3a] text-white font-semibold cursor-pointer disabled:opacity-50"
+                        >
+                          Oui
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteScope(null)}
+                          className="px-2 py-0.5 rounded glass-subtle text-olive-900 font-semibold cursor-pointer"
+                        >
+                          Non
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          disabled={readCount === 0}
+                          onClick={() => setConfirmDeleteScope('read')}
+                          className="px-2.5 py-1 rounded-lg glass-subtle text-[11px] font-medium text-olive-800 hover:bg-[#fee2e2] hover:text-[#b33a3a] disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                        >
+                          Supprimer les lues
+                        </button>
+                        <button
+                          type="button"
+                          disabled={items.length === 0}
+                          onClick={() => setConfirmDeleteScope('all')}
+                          className="px-2.5 py-1 rounded-lg glass-subtle text-[11px] font-medium text-[#b33a3a] hover:bg-[#fee2e2] disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                        >
+                          Tout supprimer
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
               </div>
-            </li>
-          ))}
-        </ol>
+
+              {items.length === 0 && <p className="text-sm text-olive-700/70">Aucune notification.</p>}
+              <ol className="space-y-2 max-h-[28rem] overflow-y-auto pr-1">
+                {items.map((n) => (
+                  <li
+                    key={n.id}
+                    className={`p-2.5 rounded-xl flex items-start gap-2.5 transition-colors ${n.readAt ? 'glass-subtle' : 'glass-strong border-l-4 border-l-olive-600'}`}
+                  >
+                    <NotificationIcon type={n.type} />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold text-olive-900 truncate">{n.type}</span>
+                        <button
+                          type="button"
+                          onClick={() => deleteOneNotif.mutate(n.id)}
+                          disabled={deleteOneNotif.isPending}
+                          aria-label="Supprimer la notification"
+                          title="Supprimer la notification"
+                          className="p-1 rounded hover:bg-[#fee2e2] text-olive-700/70 hover:text-[#b33a3a] transition-colors cursor-pointer shrink-0"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                      <p className="text-xs text-olive-800 line-clamp-2">{n.message}</p>
+                      <div className="flex items-center justify-between mt-1">
+                        <span className="text-[11px] text-olive-700/70 tabnum">
+                          {n.createdAt ? n.createdAt.slice(0, 16).replace('T', ' ') : '—'}
+                        </span>
+                        {!n.readAt && (
+                          <button
+                            onClick={() => markRead.mutate(n.id)}
+                            className="px-2 py-0.5 rounded-md bg-olive-600/15 text-olive-900 text-[11px] font-medium hover:bg-olive-600 hover:text-cream-50 cursor-pointer"
+                          >
+                            Marquer lu
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </>
+          );
+        })()}
       </GlassCard>
     </div>
   );

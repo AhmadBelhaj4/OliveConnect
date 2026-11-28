@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MapPin, TriangleAlert } from 'lucide-react';
 import { ApiClientError, apiFetch } from '../../api/http';
@@ -9,6 +10,7 @@ import type { FieldAlertResponse, PageResponse } from '../../types/contract';
 
 export function AlertsQueuePage() {
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const [noteById, setNoteById] = useState<Record<string, string>>({});
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -27,6 +29,15 @@ export function AlertsQueuePage() {
     onError: (err) => setErrorMsg(err instanceof ApiClientError ? err.apiError.message : 'Erreur alerte'),
   });
 
+  const openOnMap = (a: FieldAlertResponse) => {
+    const [lon, lat] = a.location.coordinates;
+    const label = `${a.type} — ${a.description.slice(0, 40)}`;
+    navigate(`/map?lat=${lat}&lon=${lon}&zoom=17&orchard=${encodeURIComponent(a.orchardId)}&label=${encodeURIComponent(label)}`);
+  };
+
+  const shouldIgnoreDblClick = (target: EventTarget | null) =>
+    target instanceof HTMLElement && Boolean(target.closest('button, input, select, textarea, a'));
+
   return (
     <GlassCard className="p-5">
       <div className="flex items-center gap-2.5 mb-4">
@@ -35,7 +46,7 @@ export function AlertsQueuePage() {
         </div>
         <div>
           <h1 className="font-display font-bold text-xl text-olive-900">File des alertes terrain (F2)</h1>
-          <p className="text-xs text-olive-700/75">Triées par priorité · Actions OPEN → ACKNOWLEDGED → RESOLVED</p>
+          <p className="text-xs text-olive-700/75">Triées par priorité · Double-clic : voir sur la carte</p>
         </div>
       </div>
 
@@ -43,8 +54,17 @@ export function AlertsQueuePage() {
 
       <div className="space-y-3">
         {alertsQuery.data?.content.map((a) => (
-          <GlassCard key={a.id} variant="subtle" hover className="p-4 space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+          <GlassCard
+            key={a.id}
+            variant="subtle"
+            hover
+            title="Double-clic : voir sur la carte"
+            onDoubleClick={(e) => {
+              if (!shouldIgnoreDblClick(e.target)) openOnMap(a);
+            }}
+            className="p-4 space-y-2 cursor-pointer"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 select-none" style={{ touchAction: 'manipulation' }}>
               <div className="flex items-center gap-2">
                 <StatusBadge style={alertPriorityStyles[a.priority]} size="sm" />
                 <strong className="font-display text-sm text-olive-900">{a.type}</strong>
@@ -52,7 +72,18 @@ export function AlertsQueuePage() {
                   <MapPin className="h-3 w-3" /> [{a.location.coordinates[0]}, {a.location.coordinates[1]}]
                 </span>
               </div>
-              <StatusBadge style={alertStatusStyles[a.status]} size="sm" />
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => openOnMap(a)}
+                  title="Voir sur la carte"
+                  aria-label="Voir sur la carte"
+                  className="inline-flex items-center gap-1 px-2 h-7 rounded-lg glass text-[11px] font-medium text-olive-900 hover:bg-olive-600/15 cursor-pointer"
+                >
+                  <MapPin className="h-3 w-3" /> Carte
+                </button>
+                <StatusBadge style={alertStatusStyles[a.status]} size="sm" />
+              </div>
             </div>
 
             <p className="text-sm text-olive-900">{a.description}</p>

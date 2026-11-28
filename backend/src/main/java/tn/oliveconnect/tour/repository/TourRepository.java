@@ -16,4 +16,7 @@ public interface TourRepository extends MongoRepository<TourDocument, String> {
     Page<TourDocument> findByStatusNot(TourStatus excludedStatus, Pageable pageable);
     Page<TourDocument> findByTeamLeaderIdAndStatus(String teamLeaderId, TourStatus status, Pageable pageable);
     Optional<TourDocument> findByStopsHarvestRequestIdAndStatusNot(String harvestRequestId, TourStatus excludedStatus);
+    boolean existsByWorkerIdsContaining(String workerId);
+    boolean existsByVehicleIdsContaining(String vehicleId);
+    boolean existsByBinIdsContaining(String binId);
 }

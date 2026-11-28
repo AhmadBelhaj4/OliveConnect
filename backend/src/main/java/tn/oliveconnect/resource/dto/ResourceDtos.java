@@ -12,15 +12,15 @@ public final class ResourceDtos {
 
     // --- WORKER ---
     public record WorkerRequest(
-            @NotBlank(message = "Obligatoire") @Size(max = 100) String fullName,
+            @NotBlank(message = "Obligatoire") @Size(min = 2, max = 100, message = "2 à 100 caractères") String fullName,
             @NotBlank(message = "Obligatoire") @Size(max = 30) String phone,
-            @NotNull(message = "Obligatoire") List<@NotBlank String> skills,
+            @NotNull(message = "Obligatoire") @Size(min = 1, max = 10, message = "1 à 10 compétences") List<@NotBlank String> skills,
             ResourceStatus status) {}
 
     public record WorkerPatch(
-            @Size(min = 1, max = 100) String fullName,
+            @Size(min = 2, max = 100, message = "2 à 100 caractères") String fullName,
             @Size(min = 1, max = 30) String phone,
-            List<@NotBlank String> skills,
+            @Size(min = 1, max = 10, message = "1 à 10 compétences") List<@NotBlank String> skills,
             ResourceStatus status) {}
 
     public record WorkerResponse(String id, String fullName, String phone, List<String> skills, ResourceStatus status) {
@@ -33,13 +33,13 @@ public final class ResourceDtos {
     public record VehicleRequest(
             @NotNull(message = "Obligatoire") VehicleType type,
             @NotBlank(message = "Obligatoire") @Size(max = 40) String registration,
-            @NotNull(message = "Obligatoire") @Positive(message = "Doit être > 0") Integer capacityKg,
+            @NotNull(message = "Obligatoire") @Min(value = 100, message = "Min 100 kg") @Max(value = 30000, message = "Max 30 000 kg") Integer capacityKg,
             ResourceStatus status) {}
 
     public record VehiclePatch(
             VehicleType type,
             @Size(min = 1, max = 40) String registration,
-            @Positive(message = "Doit être > 0") Integer capacityKg,
+            @Min(value = 100, message = "Min 100 kg") @Max(value = 30000, message = "Max 30 000 kg") Integer capacityKg,
             ResourceStatus status) {}
 
     public record VehicleResponse(String id, VehicleType type, String registration, Integer capacityKg, ResourceStatus status) {
@@ -51,12 +51,12 @@ public final class ResourceDtos {
     // --- BIN ---
     public record BinRequest(
             @NotBlank(message = "Obligatoire") @Size(max = 40) String code,
-            @NotNull(message = "Obligatoire") @Positive(message = "Doit être > 0") Integer capacityKg,
+            @NotNull(message = "Obligatoire") @Min(value = 50, message = "Min 50 kg") @Max(value = 2000, message = "Max 2 000 kg") Integer capacityKg,
             ResourceStatus status) {}
 
     public record BinPatch(
             @Size(min = 1, max = 40) String code,
-            @Positive(message = "Doit être > 0") Integer capacityKg,
+            @Min(value = 50, message = "Min 50 kg") @Max(value = 2000, message = "Max 2 000 kg") Integer capacityKg,
             ResourceStatus status) {}
 
     public record BinResponse(String id, String code, Integer capacityKg, ResourceStatus status) {

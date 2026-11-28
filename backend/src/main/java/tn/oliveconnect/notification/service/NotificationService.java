@@ -33,4 +33,20 @@ public class NotificationService {
         }
         return NotificationResponse.from(n);
     }
+
+    public void deleteOne(AuthUser me, String id) {
+        if (repo.deleteByIdAndUserId(id, me.id()) == 0) {
+            throw ApiException.notFound("Notification introuvable.");
+        }
+    }
+
+    public void deleteMany(AuthUser me, String scope) {
+        if ("read".equals(scope)) {
+            repo.deleteByUserIdAndReadAtIsNotNull(me.id());
+        } else if ("all".equals(scope)) {
+            repo.deleteByUserId(me.id());
+        } else {
+            throw ApiException.validation("scope", "Paramètre scope invalide (read ou all attendu).");
+        }
+    }
 }

@@ -32,8 +32,9 @@ public class ResourceController {
     @PreAuthorize("hasAnyRole('LOGISTICS_MANAGER','COLLECTION_MANAGER','ADMIN','PRESS_MANAGER')")
     public PageResponse<?> list(@PathVariable String kind,
                                 @RequestParam(required = false) ResourceStatus status,
+                                @RequestParam(required = false) String q,
                                 @PageableDefault(size = 20) Pageable pageable) {
-        return service.list(kind, status, pageable);
+        return service.list(kind, status, q, pageable);
     }
 
     @PostMapping("/{kind}")
@@ -47,5 +48,12 @@ public class ResourceController {
     @PreAuthorize("hasAnyRole('LOGISTICS_MANAGER','ADMIN')")
     public Object patch(@PathVariable String kind, @PathVariable String id, @RequestBody JsonNode body) {
         return service.patch(kind, id, body);
+    }
+
+    @DeleteMapping("/{kind}/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize("hasAnyRole('LOGISTICS_MANAGER','ADMIN')")
+    public void delete(@PathVariable String kind, @PathVariable String id) {
+        service.delete(kind, id);
     }
 }

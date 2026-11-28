@@ -1,6 +1,6 @@
 package tn.oliveconnect.importer.service;
 
-import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
@@ -26,6 +26,7 @@ import tn.oliveconnect.importer.document.ImportJobDocument;
 import tn.oliveconnect.importer.document.ImportJobDocument.RowError;
 import tn.oliveconnect.importer.dto.ImportJobResponse;
 import tn.oliveconnect.importer.repository.ImportJobRepository;
+import tn.oliveconnect.resource.validation.ResourceValidator;
 import tn.oliveconnect.user.repository.UserRepository;
 
 @Service
@@ -33,6 +34,16 @@ public class ImportService {
 
     private static final Logger log = LoggerFactory.getLogger(ImportService.class);
     private static final int MAX_ERRORS = 100;
+    private static final Map<ImportType, List<String>> REQUIRED_COLUMNS = Map.of(
+            ImportType.ORCHARDS, List.of("externalId", "farmerEmail", "name", "areaHectares", "oliveVariety", "longitude", "latitude"),
+            ImportType.WORKERS, List.of("externalId", "fullName", "phone"),
+            ImportType.VEHICLES, List.of("externalId", "type", "registration", "capacityKg"),
+            ImportType.PRESSES, List.of("externalId", "name", "longitude", "latitude", "dailyCapacityKg", "availableCapacityKg"),
+            ImportType.MATURITY_READINGS, List.of("externalId", "orchardExternalId", "maturityStatus", "observedAt"),
+            ImportType.WEATHER_OBSERVATIONS, List.of("externalId", "longitude", "latitude", "temperatureC", "rainfallMm", "observedAt"),
+            ImportType.PRESS_CAPACITY, List.of("pressExternalId", "availableCapacityKg")
+    );
+
     private final ImportJobRepository jobs;
     private final UserRepository users;
     private final MongoTemplate mongo;
@@ -74,7 +85,33 @@ public class ImportService {
         job.setStartedAt(Instant.now());
         job = jobs.save(job);
 
-        List<Map<String, String>> rows = isJson ? parseJson(in) : parseCsv(in);
+        List<RowError> headerErrors = new ArrayList<>();
+        List<Map<String, String>> rows;
+        if (isJson) {
+            rows = parseJson(in);
+        } else {
+            CsvParseResult parsed = parseCsv(in);
+            rows = parsed.rows();
+            if (!parsed.headers().isEmpty()) {
+                for (String reqCol : REQUIRED_COLUMNS.getOrDefault(type, List.of())) {
+                    if (!parsed.headers().contains(reqCol)) {
+                        headerErrors.add(new RowError(1, reqCol, "Colonne obligatoire manquante : " + reqCol));
+                    }
+                }
+            }
+        }
+
+        if (!headerErrors.isEmpty()) {
+            job.setReadCount(0);
+            job.setInsertedCount(0);
+            job.setUpdatedCount(0);
+            job.setRejectedCount(headerErrors.size());
+            job.setErrors(headerErrors);
+            job.setFinishedAt(Instant.now());
+            job.setStatus(ImportStatus.FAILED);
+            return ImportJobResponse.from(jobs.save(job));
+        }
+
         int inserted = 0;
         int updated = 0;
         int rejected = 0;
@@ -109,7 +146,6 @@ public class ImportService {
         else job.setStatus(ImportStatus.FAILED);
         job = jobs.save(job);
 
-        // Invalidation Redis
         cache.mapChanged();
         cache.dashboardChanged();
         return ImportJobResponse.from(job);
@@ -154,18 +190,22 @@ public class ImportService {
                 yield res.getUpsertedId() != null;
             }
             case WORKERS -> {
-                String fullName = requireText(r, "fullName");
-                String phone = requireText(r, "phone");
-                List<String> skills = Arrays.stream(r.getOrDefault("skills", "PICKING").split("\\|"))
+                String fullName = validateField("fullName", () -> ResourceValidator.validateWorkerName(r.get("fullName")));
+                String phone = validateField("phone", () -> ResourceValidator.normalizePhone(r.get("phone")));
+                String rawSkills = r.getOrDefault("skills", "PICKING");
+                List<String> parsedSkills = Arrays.stream(rawSkills.split("\\|"))
                         .map(String::trim).filter(s -> !s.isEmpty()).toList();
+                if (parsedSkills.isEmpty()) parsedSkills = List.of("PICKING");
+                final List<String> skillInput = parsedSkills;
+                List<String> skills = validateField("skills", () -> ResourceValidator.normalizeSkills(skillInput));
                 Update u = new Update().set("fullName", fullName).set("phone", phone).set("skills", skills)
                         .setOnInsert("status", ResourceStatus.AVAILABLE.name());
                 yield mongo.upsert(Query.query(Criteria.where("externalId").is(extId)), u, "workers").getUpsertedId() != null;
             }
             case VEHICLES -> {
                 VehicleType vt = requireEnum(r, "type", VehicleType.class);
-                String reg = requireText(r, "registration");
-                int cap = (int) requirePositiveDouble(r, "capacityKg");
+                String reg = validateField("registration", () -> ResourceValidator.normalizeRegistration(r.get("registration")));
+                int cap = (int) requireRange(r, "capacityKg", 100, 30000);
                 Update u = new Update().set("type", vt.name()).set("registration", reg).set("capacityKg", cap)
                         .setOnInsert("status", ResourceStatus.AVAILABLE.name());
                 yield mongo.upsert(Query.query(Criteria.where("externalId").is(extId)), u, "vehicles").getUpsertedId() != null;
@@ -218,30 +258,138 @@ public class ImportService {
         };
     }
 
-    private List<Map<String, String>> parseCsv(InputStream in) throws IOException {
-        List<String> lines = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))
-                .lines().filter(l -> !l.isBlank()).toList();
-        if (lines.size() < 2) return List.of();
-        String[] headers = lines.get(0).split(",");
-        List<Map<String, String>> result = new ArrayList<>();
-        for (int i = 1; i < lines.size(); i++) {
-            String[] vals = lines.get(i).split(",", -1);
-            Map<String, String> row = new LinkedHashMap<>();
-            for (int c = 0; c < headers.length; c++) {
-                row.put(headers[c].trim(), c < vals.length ? vals[c].trim() : "");
+    private <T> T validateField(String field, java.util.function.Supplier<T> supplier) {
+        try {
+            return supplier.get();
+        } catch (ApiException ex) {
+            String msg = ex.getMessage();
+            if (ex.getFieldErrors() != null && ex.getFieldErrors().containsKey(field)) {
+                msg = ex.getFieldErrors().get(field);
             }
-            result.add(row);
+            throw new RowValidationException(field, msg != null ? msg : "Valeur invalide");
         }
-        return result;
+    }
+
+    private record CsvParseResult(List<String> headers, List<Map<String, String>> rows) {}
+
+    private CsvParseResult parseCsv(InputStream in) throws IOException {
+        String content = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        if (content.startsWith("\uFEFF")) {
+            content = content.substring(1);
+        }
+        content = content.replace("\r\n", "\n").replace("\r", "\n");
+        if (content.isBlank()) return new CsvParseResult(List.of(), List.of());
+
+        char delimiter = detectDelimiter(content);
+        List<List<String>> records = parseRfc4180(content, delimiter);
+        if (records.isEmpty()) return new CsvParseResult(List.of(), List.of());
+
+        List<String> headers = records.get(0).stream().map(String::trim).toList();
+        List<Map<String, String>> rows = new ArrayList<>();
+        for (int i = 1; i < records.size(); i++) {
+            List<String> vals = records.get(i);
+            if (vals.size() == 1 && vals.get(0).isBlank()) continue;
+            Map<String, String> row = new LinkedHashMap<>();
+            for (int c = 0; c < headers.size(); c++) {
+                row.put(headers.get(c), c < vals.size() ? vals.get(c).trim() : "");
+            }
+            rows.add(row);
+        }
+        return new CsvParseResult(headers, rows);
+    }
+
+    private char detectDelimiter(String content) {
+        String firstLine = content.lines().filter(l -> !l.isBlank()).findFirst().orElse("");
+        int commas = 0;
+        int semicolons = 0;
+        boolean inQuotes = false;
+        for (int i = 0; i < firstLine.length(); i++) {
+            char ch = firstLine.charAt(i);
+            if (ch == '"') inQuotes = !inQuotes;
+            else if (!inQuotes) {
+                if (ch == ',') commas++;
+                else if (ch == ';') semicolons++;
+            }
+        }
+        return semicolons > commas ? ';' : ',';
+    }
+
+    private List<List<String>> parseRfc4180(String content, char delimiter) {
+        List<List<String>> records = new ArrayList<>();
+        List<String> currentRow = new ArrayList<>();
+        StringBuilder field = new StringBuilder();
+        boolean inQuotes = false;
+        int len = content.length();
+
+        for (int i = 0; i < len; i++) {
+            char c = content.charAt(i);
+            if (inQuotes) {
+                if (c == '"') {
+                    if (i + 1 < len && content.charAt(i + 1) == '"') {
+                        field.append('"');
+                        i++;
+                    } else {
+                        inQuotes = false;
+                    }
+                } else {
+                    field.append(c);
+                }
+            } else {
+                if (c == '"') {
+                    inQuotes = true;
+                } else if (c == delimiter) {
+                    currentRow.add(field.toString());
+                    field.setLength(0);
+                } else if (c == '\n') {
+                    currentRow.add(field.toString());
+                    field.setLength(0);
+                    records.add(currentRow);
+                    currentRow = new ArrayList<>();
+                } else {
+                    field.append(c);
+                }
+            }
+        }
+        if (field.length() > 0 || !currentRow.isEmpty()) {
+            currentRow.add(field.toString());
+            records.add(currentRow);
+        }
+        return records;
     }
 
     private List<Map<String, String>> parseJson(InputStream in) throws IOException {
-        List<Map<String, Object>> raw = mapper.readValue(in, new TypeReference<>() {});
-        return raw.stream().map(m -> {
+        JsonNode root;
+        try {
+            root = mapper.readTree(in);
+        } catch (IOException e) {
+            throw ApiException.validation("file", "Fichier JSON invalide");
+        }
+        if (root == null || !root.isArray()) {
+            throw ApiException.validation("file", "Le fichier JSON doit contenir un tableau d'objets [...]");
+        }
+        List<Map<String, String>> result = new ArrayList<>();
+        for (JsonNode item : root) {
+            if (!item.isObject()) {
+                throw ApiException.validation("file", "Chaque élément du tableau JSON doit être un objet");
+            }
             Map<String, String> row = new LinkedHashMap<>();
-            m.forEach((k, v) -> row.put(k, v == null ? "" : String.valueOf(v).trim()));
-            return row;
-        }).toList();
+            item.fields().forEachRemaining(entry -> {
+                JsonNode v = entry.getValue();
+                if (v == null || v.isNull()) {
+                    row.put(entry.getKey(), "");
+                } else if (v.isArray()) {
+                    List<String> parts = new ArrayList<>();
+                    v.forEach(el -> {
+                        if (!el.isNull()) parts.add(el.asText().trim());
+                    });
+                    row.put(entry.getKey(), String.join("|", parts));
+                } else {
+                    row.put(entry.getKey(), v.asText().trim());
+                }
+            });
+            result.add(row);
+        }
+        return result;
     }
 
     private String requireText(Map<String, String> r, String f) {
@@ -249,11 +397,13 @@ public class ImportService {
         if (v == null || v.isBlank()) throw new RowValidationException(f, "Champ obligatoire");
         return v.trim();
     }
+
     private double requirePositiveDouble(Map<String, String> r, String f) {
         double v = requireRange(r, f, Double.MIN_VALUE, Double.MAX_VALUE);
         if (v <= 0) throw new RowValidationException(f, "Doit être > 0");
         return v;
     }
+
     private double requireRange(Map<String, String> r, String f, double min, double max) {
         try {
             double v = Double.parseDouble(requireText(r, f));
@@ -263,10 +413,12 @@ public class ImportService {
             throw new RowValidationException(f, "Nombre invalide");
         }
     }
+
     private <E extends Enum<E>> E requireEnum(Map<String, String> r, String f, Class<E> cls) {
         try { return Enum.valueOf(cls, requireText(r, f).toUpperCase(Locale.ROOT)); }
         catch (IllegalArgumentException e) { throw new RowValidationException(f, "Valeur d'énumération invalide"); }
     }
+
     private Instant requireInstant(Map<String, String> r, String f) {
         try { return Instant.parse(requireText(r, f)); }
         catch (Exception e) { throw new RowValidationException(f, "Instant ISO-8601 UTC invalide"); }

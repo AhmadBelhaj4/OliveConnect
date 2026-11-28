@@ -1,9 +1,12 @@
 package tn.oliveconnect.tour.controller;
 
 import jakarta.validation.Valid;
+import java.time.LocalDate;
+import java.util.List;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -30,14 +33,29 @@ public class TourController {
     @PreAuthorize("hasAnyRole('COLLECTION_MANAGER','LOGISTICS_MANAGER','ADMIN','TEAM_LEADER','PRESS_MANAGER')")
     public PageResponse<TourResponse> list(@AuthenticationPrincipal AuthUser me,
             @RequestParam(required = false) TourStatus status,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @RequestParam(required = false) String teamLeaderId,
             @PageableDefault(size = 20, sort = "tourDate", direction = Sort.Direction.DESC) Pageable pageable) {
-        return service.list(me, status, pageable);
+        return service.list(me, status, date, teamLeaderId, pageable);
+    }
+
+    @GetMapping("/leaders-availability")
+    @PreAuthorize("hasAnyRole('COLLECTION_MANAGER','LOGISTICS_MANAGER','ADMIN')")
+    public List<LeaderAvailabilityResponse> leadersAvailability(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        return service.leadersAvailability(date);
     }
 
     @GetMapping("/{id}")
     @PreAuthorize("hasAnyRole('COLLECTION_MANAGER','LOGISTICS_MANAGER','ADMIN','TEAM_LEADER','PRESS_MANAGER')")
     public TourResponse get(@AuthenticationPrincipal AuthUser me, @PathVariable String id) {
         return service.get(me, id);
+    }
+
+    @GetMapping("/{id}/details")
+    @PreAuthorize("hasAnyRole('COLLECTION_MANAGER','ADMIN','LOGISTICS_MANAGER','TEAM_LEADER')")
+    public TourDetailsResponse details(@AuthenticationPrincipal AuthUser me, @PathVariable String id) {
+        return service.details(me, id);
     }
 
     @PostMapping("/{id}/plan")

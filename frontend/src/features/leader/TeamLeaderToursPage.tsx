@@ -4,6 +4,8 @@ import { CheckCircle2, Flag, Play, Route, Printer } from 'lucide-react';
 import { ApiClientError, apiFetch } from '../../api/http';
 import { GlassCard } from '../../components/GlassCard';
 import { StatusBadge } from '../../components/StatusBadge';
+import { TourRoadmapSheet } from '../../components/TourRoadmapSheet';
+import { usePrintTour } from '../../hooks/usePrintTour';
 import { tourStatusStyles } from '../_shared/statusStyles';
 import type { PageResponse, TourResponse } from '../../types/contract';
 
@@ -11,6 +13,7 @@ export function TeamLeaderToursPage() {
   const qc = useQueryClient();
   const [qtyByStop, setQtyByStop] = useState<Record<string, string>>({});
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const { printingTourId, tourToPrint, printError, printTour } = usePrintTour();
 
   const toursQuery = useQuery({
     queryKey: ['leader-tours'],
@@ -36,7 +39,11 @@ export function TeamLeaderToursPage() {
         <h1 className="font-display font-bold text-xl text-olive-900">Mes tournées assignées</h1>
       </div>
 
-      {errorMsg && <div className="px-3.5 py-2.5 rounded-lg bg-[#fee2e2] text-[#b33a3a] text-sm font-medium">{errorMsg}</div>}
+      {(errorMsg || printError) && (
+        <div className="px-3.5 py-2.5 rounded-lg bg-[#fee2e2] text-[#b33a3a] text-sm font-medium">
+          {errorMsg || printError}
+        </div>
+      )}
       {toursQuery.isLoading && <p className="text-sm text-olive-700/70">Chargement…</p>}
       {toursQuery.data?.content.length === 0 && <GlassCard className="p-5 text-sm text-olive-700">Aucune tournée assignée.</GlassCard>}
 
@@ -50,12 +57,13 @@ export function TeamLeaderToursPage() {
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => window.print()}
-                title="Imprimer ou enregistrer la feuille de route en PDF"
-                className="inline-flex items-center gap-1.5 px-3 h-8 rounded-lg glass-subtle hover:bg-olive-600/15 text-olive-800 text-xs font-semibold print:hidden transition-colors"
+                onClick={() => printTour(t.id)}
+                disabled={printingTourId === t.id}
+                title="Imprimer ou enregistrer en PDF"
+                className="inline-flex items-center gap-1.5 px-3 h-8 rounded-lg glass-subtle hover:bg-olive-600/15 text-olive-800 text-xs font-semibold print:hidden transition-colors cursor-pointer disabled:opacity-60"
               >
                 <Printer className="h-3.5 w-3.5 text-olive-700" />
-                <span>Feuille de route (PDF)</span>
+                <span>{printingTourId === t.id ? 'Préparation…' : 'Feuille de route (PDF)'}</span>
               </button>
               <StatusBadge style={tourStatusStyles[t.status]} />
               {t.status === 'PLANNED' && (
@@ -124,6 +132,7 @@ export function TeamLeaderToursPage() {
           </ol>
         </GlassCard>
       ))}
+      <TourRoadmapSheet tour={tourToPrint} />
     </div>
   );
 }

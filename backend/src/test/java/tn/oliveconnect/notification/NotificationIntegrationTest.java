@@ -44,4 +44,57 @@ class NotificationIntegrationTest extends AbstractIntegrationTest {
            .andExpect(status().isOk())
            .andExpect(jsonPath("$.totalElements").value(0));
     }
+
+    @Test
+    void deleteNotification_enforcesOwner404_andScopeReadOrAll() throws Exception {
+        String farmer = bearer(Role.FARMER, "del-a@example.test");
+        String other = bearer(Role.FARMER, "del-b@example.test");
+        String manager = bearer(Role.COLLECTION_MANAGER, "del-m@example.test");
+
+        String orchardA = createOrchard(farmer);
+        String req1 = createRequest(farmer, orchardA);
+        String req2 = createRequest(farmer, orchardA);
+        String req3 = createRequest(farmer, orchardA);
+        approve(manager, req1);
+        approve(manager, req2);
+        approve(manager, req3);
+
+        String reqOther = createRequest(other, createOrchard(other));
+        approve(manager, reqOther);
+
+        String listJson = mvc.perform(get("/api/v1/notifications").header("Authorization", farmer))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(3))
+                .andReturn().getResponse().getContentAsString();
+        String id1 = JsonPath.read(listJson, "$.content[0].id");
+        String id2 = JsonPath.read(listJson, "$.content[1].id");
+
+        // Autre utilisateur -> 404
+        mvc.perform(delete("/api/v1/notifications/" + id1).header("Authorization", other))
+           .andExpect(status().isNotFound());
+
+        // Propriétaire supprime id1 -> 204
+        mvc.perform(delete("/api/v1/notifications/" + id1).header("Authorization", farmer))
+           .andExpect(status().isNoContent());
+
+        // Marquer id2 comme lue, puis scope=read -> garde id3 non lue
+        mvc.perform(post("/api/v1/notifications/" + id2 + "/read").header("Authorization", farmer))
+           .andExpect(status().isOk());
+        mvc.perform(delete("/api/v1/notifications?scope=read").header("Authorization", farmer))
+           .andExpect(status().isNoContent());
+        mvc.perform(get("/api/v1/notifications").header("Authorization", farmer))
+           .andExpect(jsonPath("$.totalElements").value(1));
+
+        // scope invalide -> 400
+        mvc.perform(delete("/api/v1/notifications?scope=invalid").header("Authorization", farmer))
+           .andExpect(status().isBadRequest());
+
+        // scope=all -> vide uniquement pour farmer, other garde sa notif
+        mvc.perform(delete("/api/v1/notifications?scope=all").header("Authorization", farmer))
+           .andExpect(status().isNoContent());
+        mvc.perform(get("/api/v1/notifications").header("Authorization", farmer))
+           .andExpect(jsonPath("$.totalElements").value(0));
+        mvc.perform(get("/api/v1/notifications").header("Authorization", other))
+           .andExpect(jsonPath("$.totalElements").value(1));
+    }
 }

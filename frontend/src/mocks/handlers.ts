@@ -103,8 +103,8 @@ let currentEmail = 'farmer@example.test';
 const registeredPasswords: Record<string, string> = {};
 
 const mockWorkers = [
-  { id: 'w1', fullName: 'Ali Ben Salah', phone: '+21698000001', skills: ['conduite tracteur', 'filets'], status: 'AVAILABLE' },
-  { id: 'w2', fullName: 'Hamed Trabelsi', phone: '+21698000002', skills: ['vibrateur'], status: 'AVAILABLE' },
+  { id: 'w1', fullName: 'Ali Ben Salah', phone: '+216 98 000 001', skills: ['TRACTOR', 'PICKING'], status: 'AVAILABLE' },
+  { id: 'w2', fullName: 'Hamed Trabelsi', phone: '+216 98 000 002', skills: ['PRUNING'], status: 'AVAILABLE' },
 ];
 
 const mockBins = [
@@ -760,6 +760,76 @@ export const handlers = [
       acknowledgedAt: null,
       resolvedAt: new Date().toISOString(),
       resolutionNote: body.reason ?? 'Écartée',
+    });
+  }),
+
+  http.delete('/api/v1/notifications/:id', () => new HttpResponse(null, { status: 204 })),
+  http.delete('/api/v1/notifications', () => new HttpResponse(null, { status: 204 })),
+
+  http.get('/api/v1/tours/leaders-availability', () =>
+    HttpResponse.json(
+      Object.values(DEMO_USERS)
+        .filter((u) => u.role === 'TEAM_LEADER')
+        .map((u) => ({
+          leaderId: u.id,
+          fullName: u.fullName,
+          phone: '+216 98 000 099',
+          busy: false,
+          tourId: null,
+          tourStatus: null,
+        })),
+    ),
+  ),
+
+  http.get('/api/v1/tours/:id/details', ({ params }) =>
+    HttpResponse.json({
+      id: params.id,
+      tourDate: new Date(Date.now() + 86400000).toISOString().slice(0, 10),
+      status: 'PLANNED',
+      startedAt: null,
+      completedAt: null,
+      teamLeader: { id: '6741b0c2e4b0a1b2c3d4e502', fullName: 'Chef Équipe 01', phone: '+216 98 000 099' },
+      vehicles: [{ id: '6741v1c2e4b0a1b2c3d4e001', type: 'TRACTOR', registration: '120 TUN 4567', capacityKg: 3500, status: 'AVAILABLE' }],
+      workers: mockWorkers,
+      bins: mockBins,
+      stops: [
+        {
+          stopId: 'stop-1',
+          sequence: 1,
+          harvestRequestId: harvestRequests[0]?.id ?? 'req-1',
+          orchardId: orchards[0]?.id ?? 'orch-1',
+          orchardName: 'North Orchard',
+          farmerId: '6741a0c2e4b0a1b2c3d4e5f6',
+          farmerName: 'Example Farmer',
+          farmerPhone: '+216 98 111 000',
+          location: { type: 'Point', coordinates: [10.76, 34.73] },
+          plannedQuantityKg: 1000,
+          actualQuantityKg: null,
+          status: 'PLANNED',
+          note: null,
+        },
+      ],
+      totals: { plannedKg: 1000, actualKg: 0, vehicleCapacityKg: 3500, binCapacityKg: 1100 },
+    }),
+  ),
+
+  http.patch('/api/v1/resources/:kind/:id', async ({ params, request }) => {
+    const body = (await request.json()) as Record<string, unknown>;
+    return HttpResponse.json({ id: params.id, ...body });
+  }),
+
+  http.delete('/api/v1/resources/:kind/:id', () => new HttpResponse(null, { status: 204 })),
+
+  http.get('/api/v1/admin/exports/:type', ({ params, request }) => {
+    const url = new URL(request.url);
+    const fmt = url.searchParams.get('format') ?? 'csv';
+    const content = fmt === 'json' ? '[]' : 'externalId,name\n';
+    return new HttpResponse(content, {
+      status: 200,
+      headers: {
+        'Content-Type': fmt === 'json' ? 'application/json' : 'text/csv',
+        'Content-Disposition': `attachment; filename="${String(params.type)}_mock.${fmt}"`,
+      },
     });
   }),
 ];

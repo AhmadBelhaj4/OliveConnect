@@ -3,6 +3,7 @@ package tn.oliveconnect.notification.controller;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import tn.oliveconnect.common.web.PageResponse;
@@ -27,5 +28,18 @@ public class NotificationController {
     @PostMapping("/{id}/read")
     public NotificationResponse markRead(@AuthenticationPrincipal AuthUser me, @PathVariable String id) {
         return service.markRead(me, id);
+    }
+
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteOne(@AuthenticationPrincipal AuthUser me, @PathVariable String id) {
+        service.deleteOne(me, id);
+    }
+
+    @DeleteMapping
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteMany(@AuthenticationPrincipal AuthUser me,
+                           @RequestParam(required = false) String scope) {
+        service.deleteMany(me, scope);
     }
 }

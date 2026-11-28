@@ -6,8 +6,11 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import tn.oliveconnect.common.enums.ResourceStatus;
 import tn.oliveconnect.common.enums.StopStatus;
 import tn.oliveconnect.common.enums.TourStatus;
+import tn.oliveconnect.common.enums.VehicleType;
+import tn.oliveconnect.common.web.GeoPointDto;
 import tn.oliveconnect.tour.document.TourDocument;
 
 public final class TourDtos {
@@ -54,4 +57,32 @@ public final class TourDtos {
                     t.getStartedAt(), t.getCompletedAt(), t.getCreatedAt(), t.getUpdatedAt());
         }
     }
+
+    // --- Détails enrichis d'une tournée (R9 / R1, additif) ---
+    public record TourLeaderSummary(String id, String fullName, String phone) {}
+
+    public record TourVehicleSummary(
+            String id, VehicleType type, String registration, Integer capacityKg, ResourceStatus status) {}
+
+    public record TourWorkerSummary(
+            String id, String fullName, String phone, List<String> skills, ResourceStatus status) {}
+
+    public record TourBinSummary(String id, String code, Integer capacityKg, ResourceStatus status) {}
+
+    public record TourStopDetailsResponse(
+            String stopId, int sequence, String harvestRequestId, String orchardId, String orchardName,
+            String farmerId, String farmerName, String farmerPhone, GeoPointDto location,
+            BigDecimal plannedQuantityKg, BigDecimal actualQuantityKg, StopStatus status, String note) {}
+
+    public record TourTotalsResponse(
+            BigDecimal plannedKg, BigDecimal actualKg, Integer vehicleCapacityKg, Integer binCapacityKg) {}
+
+    public record TourDetailsResponse(
+            String id, LocalDate tourDate, TourStatus status, Instant startedAt, Instant completedAt,
+            TourLeaderSummary teamLeader, List<TourVehicleSummary> vehicles, List<TourWorkerSummary> workers,
+            List<TourBinSummary> bins, List<TourStopDetailsResponse> stops, TourTotalsResponse totals) {}
+
+    // --- Disponibilité des chefs d'équipe pour une date (R6 / R3, additif) ---
+    public record LeaderAvailabilityResponse(
+            String leaderId, String fullName, String phone, boolean busy, String tourId, TourStatus tourStatus) {}
 }

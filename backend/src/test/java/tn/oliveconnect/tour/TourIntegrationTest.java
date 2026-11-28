@@ -32,8 +32,8 @@ class TourIntegrationTest extends AbstractIntegrationTest {
         approve(manager, req1);
         approve(manager, req2);
 
-        String w1 = createResource(logistics, "workers", "{\"fullName\":\"O1\",\"phone\":\"1\",\"skills\":[\"PICKING\"]}");
-        String w2 = createResource(logistics, "workers", "{\"fullName\":\"O2\",\"phone\":\"2\",\"skills\":[\"PICKING\"]}");
+        String w1 = createResource(logistics, "workers", "{\"fullName\":\"Ouvrier Un\",\"phone\":\"+216 98 111 001\",\"skills\":[\"PICKING\"]}");
+        String w2 = createResource(logistics, "workers", "{\"fullName\":\"Ouvrier Deux\",\"phone\":\"+216 98 111 002\",\"skills\":[\"PICKING\"]}");
         String v1 = createResource(logistics, "vehicles", "{\"type\":\"TRACTOR\",\"registration\":\"100 TUN 1\",\"capacityKg\":3000}");
         String b1 = createResource(logistics, "bins", "{\"code\":\"BIN-1\",\"capacityKg\":500}");
         String b2 = createResource(logistics, "bins", "{\"code\":\"BIN-2\",\"capacityKg\":500}");
