@@ -43,6 +43,7 @@ export function CollectionRequestsPage() {
       setRejectId(null);
       setRejectReason('');
       qc.invalidateQueries({ queryKey: ['collection-requests'] });
+      qc.invalidateQueries({ queryKey: ['approved-requests'] });
     },
     onError: (err) => setErrorMsg(err instanceof ApiClientError ? err.apiError.message : 'Erreur lors de la revue'),
   });

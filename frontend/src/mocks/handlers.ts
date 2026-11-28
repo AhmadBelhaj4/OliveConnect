@@ -100,12 +100,46 @@ const harvestRequests: HarvestRequestResponse[] = [
 ];
 
 let currentEmail = 'farmer@example.test';
+const registeredPasswords: Record<string, string> = {};
+
+const mockWorkers = [
+  { id: 'w1', fullName: 'Ali Ben Salah', phone: '+21698000001', skills: ['conduite tracteur', 'filets'], status: 'AVAILABLE' },
+  { id: 'w2', fullName: 'Hamed Trabelsi', phone: '+21698000002', skills: ['vibrateur'], status: 'AVAILABLE' },
+];
+
+const mockBins = [
+  { id: 'bin-01', code: 'BIN-01', capacityKg: 500, status: 'AVAILABLE' },
+  { id: 'bin-02', code: 'BIN-02', capacityKg: 600, status: 'AVAILABLE' },
+];
+
+const mockEquipment = [
+  { id: 'e1', type: 'NET', label: 'Filets de récolte', quantity: 20, status: 'AVAILABLE' },
+  { id: 'e2', type: 'VIBRATOR', label: 'Vibrateur hydraulique', quantity: 3, status: 'AVAILABLE' },
+];
 
 export const handlers = [
+  http.post('/api/v1/auth/register', async ({ request }) => {
+    const body = (await request.json()) as { fullName: string; email: string; password: string; phone?: string };
+    const emailKey = body.email.trim().toLowerCase();
+    const newUser: UserResponse = {
+      id: `user-${Date.now()}`,
+      fullName: body.fullName,
+      email: emailKey,
+      role: 'FARMER',
+      active: true,
+      createdAt: new Date().toISOString(),
+    };
+    DEMO_USERS[emailKey] = newUser;
+    registeredPasswords[emailKey] = body.password;
+    return HttpResponse.json(newUser, { status: 201 });
+  }),
+
   http.post('/api/v1/auth/login', async ({ request }) => {
     const body = (await request.json()) as LoginRequest;
-    const user = DEMO_USERS[body.email.trim().toLowerCase()];
-    if (!user || body.password !== 'Secret#123') {
+    const emailKey = body.email.trim().toLowerCase();
+    const user = DEMO_USERS[emailKey];
+    const expectedPass = registeredPasswords[emailKey] ?? 'Secret#123';
+    if (!user || body.password !== expectedPass) {
       return HttpResponse.json(
         {
           timestamp: new Date().toISOString(),
@@ -607,18 +641,56 @@ export const handlers = [
     HttpResponse.json(Object.values(DEMO_USERS).filter((u) => u.role === 'TEAM_LEADER')),
   ),
 
-  http.get('/api/v1/resources/bins', () =>
+  http.get('/api/v1/resources/workers', () =>
     HttpResponse.json({
-      content: [
-        { id: 'bin-01', code: 'BIN-01', capacityKg: 500, status: 'AVAILABLE' },
-        { id: 'bin-02', code: 'BIN-02', capacityKg: 600, status: 'AVAILABLE' },
-      ],
+      content: mockWorkers,
       page: 0,
       size: 20,
-      totalElements: 2,
+      totalElements: mockWorkers.length,
       totalPages: 1,
     }),
   ),
+
+  http.post('/api/v1/resources/workers', async ({ request }) => {
+    const body = (await request.json()) as { fullName: string; phone: string; skills: string[] };
+    const created = { id: `w-${Date.now()}`, ...body, status: 'AVAILABLE' };
+    mockWorkers.unshift(created);
+    return HttpResponse.json(created, { status: 201 });
+  }),
+
+  http.get('/api/v1/resources/bins', () =>
+    HttpResponse.json({
+      content: mockBins,
+      page: 0,
+      size: 20,
+      totalElements: mockBins.length,
+      totalPages: 1,
+    }),
+  ),
+
+  http.post('/api/v1/resources/bins', async ({ request }) => {
+    const body = (await request.json()) as { code: string; capacityKg: number };
+    const created = { id: `bin-${Date.now()}`, ...body, status: 'AVAILABLE' };
+    mockBins.unshift(created);
+    return HttpResponse.json(created, { status: 201 });
+  }),
+
+  http.get('/api/v1/resources/equipment', () =>
+    HttpResponse.json({
+      content: mockEquipment,
+      page: 0,
+      size: 20,
+      totalElements: mockEquipment.length,
+      totalPages: 1,
+    }),
+  ),
+
+  http.post('/api/v1/resources/equipment', async ({ request }) => {
+    const body = (await request.json()) as { type: string; label: string; quantity: number };
+    const created = { id: `eq-${Date.now()}`, ...body, status: 'AVAILABLE' };
+    mockEquipment.unshift(created);
+    return HttpResponse.json(created, { status: 201 });
+  }),
 
   http.post('/api/v1/tours/:id/cancel', ({ params }) =>
     HttpResponse.json({

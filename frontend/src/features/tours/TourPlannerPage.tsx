@@ -194,6 +194,11 @@ export function TourPlannerPage() {
             <label key={r.id} className="flex items-center gap-2 text-sm text-olive-900 cursor-pointer">
               <input type="checkbox" checked={selectedRequests.includes(r.id)} onChange={() => toggle(selectedRequests, r.id, setSelectedRequests)} />
               <span className="font-medium">{r.orchardName}</span>
+              {r.type === 'URGENT' && (
+                <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-red-100 text-red-700 uppercase tracking-wide">
+                  URGENT
+                </span>
+              )}
               <span className="text-xs text-olive-700 tabnum">({r.estimatedQuantityKg} kg · {r.preferredDate})</span>
             </label>
           ))}

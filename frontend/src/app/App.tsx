@@ -89,7 +89,7 @@ export function App() {
               <Route
                 path="/logistics/resources"
                 element={
-                  <ProtectedRoute roles={['LOGISTICS_MANAGER', 'COLLECTION_MANAGER', 'ADMIN']}>
+                  <ProtectedRoute roles={['LOGISTICS_MANAGER', 'ADMIN']}>
                     <ResourcesPage />
                   </ProtectedRoute>
                 }
@@ -97,7 +97,7 @@ export function App() {
               <Route
                 path="/press/receptions"
                 element={
-                  <ProtectedRoute roles={['PRESS_MANAGER', 'COLLECTION_MANAGER', 'ADMIN']}>
+                  <ProtectedRoute roles={['PRESS_MANAGER', 'ADMIN']}>
                     <PressPage />
                   </ProtectedRoute>
                 }

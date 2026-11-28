@@ -1,13 +1,59 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, Check, MapPin, TriangleAlert } from 'lucide-react';
+import { Bell, Check, Circle, Clock, Inbox, MapPin, TriangleAlert, X } from 'lucide-react';
 import { ApiClientError, apiFetch } from '../../api/http';
 import { GlassCard } from '../../components/GlassCard';
 import { StatusBadge } from '../../components/StatusBadge';
-import { alertPriorityStyles, alertStatusStyles } from '../_shared/statusStyles';
+import { alertPriorityStyles, alertStatusStyles, harvestStatusStyles } from '../_shared/statusStyles';
+import { cn } from '../../lib/utils';
 import type {
-  AlertPriority, AlertType, FieldAlertResponse, NotificationResponse, OrchardResponse, PageResponse,
+  AlertPriority,
+  AlertType,
+  FieldAlertResponse,
+  HarvestRequestResponse,
+  HarvestStatus,
+  NotificationResponse,
+  NotificationType,
+  OrchardResponse,
+  PageResponse,
 } from '../../types/contract';
+
+const STEP_INDEX: Record<HarvestStatus, number> = {
+  SUBMITTED: 0,
+  APPROVED: 1,
+  REJECTED: 1,
+  SCHEDULED: 2,
+  IN_PROGRESS: 3,
+  COMPLETED: 4,
+  CANCELLED: 0,
+};
+
+function formatShortDate(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  return iso.slice(0, 10);
+}
+
+function NotificationIcon({ type }: { type: NotificationType }) {
+  if (type === 'REQUEST_APPROVED' || type === 'COLLECTION_COMPLETED' || type === 'ALERT_RESOLVED') {
+    return (
+      <div className="h-8 w-8 rounded-md bg-[#d1f0d3] text-[#2e7d32] grid place-items-center shrink-0">
+        <Check className="h-4 w-4" />
+      </div>
+    );
+  }
+  if (type === 'REQUEST_REJECTED' || type === 'ALERT_DISMISSED') {
+    return (
+      <div className="h-8 w-8 rounded-md bg-[#fee2e2] text-[#b33a3a] grid place-items-center shrink-0">
+        <X className="h-4 w-4" />
+      </div>
+    );
+  }
+  return (
+    <div className="h-8 w-8 rounded-md bg-olive-600/15 text-olive-700 grid place-items-center shrink-0">
+      <Bell className="h-4 w-4" />
+    </div>
+  );
+}
 
 export function FarmerTrackingPage() {
   const qc = useQueryClient();
@@ -21,9 +67,15 @@ export function FarmerTrackingPage() {
     queryKey: ['orchards', 'mine'],
     queryFn: () => apiFetch<PageResponse<OrchardResponse>>('/orchards/mine'),
   });
+  const harvestQuery = useQuery({
+    queryKey: ['harvest-requests', 'mine'],
+    queryFn: () => apiFetch<PageResponse<HarvestRequestResponse>>('/harvest-requests/mine'),
+    refetchInterval: 30_000,
+  });
   const notifsQuery = useQuery({
     queryKey: ['notifications'],
     queryFn: () => apiFetch<PageResponse<NotificationResponse>>('/notifications'),
+    refetchInterval: 30_000,
   });
   const alertsQuery = useQuery({
     queryKey: ['alerts', 'mine'],
@@ -57,6 +109,133 @@ export function FarmerTrackingPage() {
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      {/* Suivi pas-à-pas des demandes de récolte */}
+      <GlassCard className="p-5 lg:col-span-12">
+        <div className="flex items-center gap-2.5 mb-4">
+          <div className="h-9 w-9 rounded-lg bg-olive-600/15 text-olive-700 grid place-items-center">
+            <Inbox className="h-4 w-4" />
+          </div>
+          <div>
+            <h1 className="font-display font-bold text-lg text-olive-900">
+              Suivi de mes demandes ({harvestQuery.data?.totalElements ?? 0})
+            </h1>
+            <p className="text-xs text-olive-700/75">Avancement en temps réel de chaque demande de récolte</p>
+          </div>
+        </div>
+
+        {harvestQuery.isLoading && <p className="text-sm text-olive-700/70">Chargement des demandes…</p>}
+        {harvestQuery.data?.content.length === 0 && (
+          <p className="text-sm text-olive-700/70">Aucune demande de récolte enregistrée.</p>
+        )}
+
+        <div className="space-y-3">
+          {harvestQuery.data?.content.map((req) => {
+            const currentIdx = STEP_INDEX[req.status];
+            const isRejected = req.status === 'REJECTED';
+            const isCancelled = req.status === 'CANCELLED';
+            const steps = [
+              { label: 'Soumise', date: formatShortDate(req.requestedAt) },
+              {
+                label: isRejected ? 'Rejetée' : 'Examinée',
+                date: req.status !== 'SUBMITTED' ? formatShortDate(req.updatedAt) : null,
+              },
+              { label: 'Planifiée', date: formatShortDate(req.scheduledAt) },
+              { label: 'En cours', date: null },
+              { label: 'Terminée', date: formatShortDate(req.completedAt) },
+            ];
+
+            return (
+              <div key={req.id} className="p-4 rounded-xl glass-subtle space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-display font-semibold text-sm text-olive-900">{req.orchardName}</span>
+                    <span className="text-xs font-semibold text-olive-700 tabnum">{req.estimatedQuantityKg} kg</span>
+                    {req.type === 'URGENT' && (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-100 text-red-700 uppercase">
+                        URGENT
+                      </span>
+                    )}
+                  </div>
+                  <StatusBadge style={harvestStatusStyles[req.status]} size="sm" />
+                </div>
+
+                {!isCancelled ? (
+                  <div className="grid grid-cols-5 gap-2 pt-1">
+                    {steps.map((step, idx) => {
+                      const isDone =
+                        req.status === 'COMPLETED'
+                          ? true
+                          : !isRejected && idx < currentIdx;
+                      const isCurrent =
+                        req.status !== 'COMPLETED' && idx === currentIdx;
+                      const isStepRejected = isRejected && idx === 1;
+
+                      return (
+                        <div key={step.label} className="flex flex-col items-center text-center relative">
+                          {idx > 0 && (
+                            <div
+                              className={cn(
+                                'hidden sm:block absolute top-3.5 right-1/2 w-full h-0.5 -z-0',
+                                isDone || isCurrent ? 'bg-olive-600/50' : 'bg-olive-900/10',
+                              )}
+                            />
+                          )}
+                          <div
+                            className={cn(
+                              'relative z-10 h-7 w-7 rounded-full grid place-items-center text-xs font-bold transition-colors',
+                              isStepRejected
+                                ? 'bg-[#b33a3a] text-white'
+                                : isDone
+                                  ? 'bg-olive-600 text-cream-50'
+                                  : isCurrent
+                                    ? 'bg-ochre-500 text-cream-50 ring-2 ring-ochre-500/30'
+                                    : 'bg-olive-900/10 text-olive-700/60',
+                            )}
+                          >
+                            {isStepRejected ? (
+                              <X className="h-3.5 w-3.5" />
+                            ) : isDone ? (
+                              <Check className="h-3.5 w-3.5" />
+                            ) : isCurrent ? (
+                              <Clock className="h-3.5 w-3.5" />
+                            ) : (
+                              <Circle className="h-3 w-3" />
+                            )}
+                          </div>
+                          <span
+                            className={cn(
+                              'mt-1 text-[11px] font-medium leading-tight',
+                              isStepRejected
+                                ? 'text-[#b33a3a] font-semibold'
+                                : isDone || isCurrent
+                                  ? 'text-olive-900 font-semibold'
+                                  : 'text-olive-700/60',
+                            )}
+                          >
+                            {step.label}
+                          </span>
+                          {step.date && (
+                            <span className="text-[10px] text-olive-700/70 tabnum">{step.date}</span>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-xs text-olive-700/80">Demande annulée.</p>
+                )}
+
+                {req.reviewNote && (
+                  <p className="text-xs text-olive-800 bg-white/40 px-2.5 py-1.5 rounded-lg">
+                    Note : {req.reviewNote}
+                  </p>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </GlassCard>
+
       <div className="lg:col-span-6 space-y-4">
         <GlassCard className="p-5 space-y-3">
           <div className="flex items-center gap-2.5">
@@ -64,7 +243,7 @@ export function FarmerTrackingPage() {
               <TriangleAlert className="h-4 w-4" />
             </div>
             <div>
-              <h1 className="font-display font-bold text-lg text-olive-900">Signaler une alerte terrain (F2)</h1>
+              <h2 className="font-display font-bold text-lg text-olive-900">Signaler une alerte terrain (F2)</h2>
               <p className="text-xs text-olive-700/75">Position préremplie depuis le verger sélectionné</p>
             </div>
           </div>
@@ -153,9 +332,7 @@ export function FarmerTrackingPage() {
               key={n.id}
               className={`p-3 rounded-xl flex items-start gap-3 transition-colors ${n.readAt ? 'glass-subtle' : 'glass-strong border-l-4 border-l-olive-600'}`}
             >
-              <div className="h-8 w-8 rounded-md bg-olive-600/15 text-olive-700 grid place-items-center shrink-0">
-                <Check className="h-4 w-4" />
-              </div>
+              <NotificationIcon type={n.type} />
               <div className="flex-1 min-w-0">
                 <div className="text-xs font-semibold text-olive-900">{n.type}</div>
                 <p className="text-sm text-olive-800">{n.message}</p>

@@ -3,13 +3,11 @@
 # ============================================================
 
 # 1. Backend (Spring Boot):
-# Note : --seed initialise uniquement si la base est vide (vos données sont conservées).
-# Pour tout réinitialiser volontairement, utilisez --reset-seed à la place de --seed.
 cd backend
-./mvnw spring-boot:run -Dspring-boot.run.arguments="--seed --farmers=20"
+./mvnw spring-boot:run
 
 # (PowerShell Windows):
-# cd backend; $env:JAVA_HOME = "C:\Program Files\Java\jdk-21"; $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"; .\mvnw.cmd spring-boot:run "-Dspring-boot.run.arguments=--seed --farmers=20"
+# cd backend; $env:JAVA_HOME = "C:\Program Files\Java\jdk-21"; $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"; .\mvnw.cmd spring-boot:run
 
 
 # 2. Frontend (React / Vite):
