@@ -1,4 +1,5 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Check, ChevronDown, Search, X } from 'lucide-react';
 import { cn } from '../lib/utils';
 import type { SelectOption } from './SearchableSelect';
@@ -34,10 +35,12 @@ export function SearchableMultiSelect({
 }: SearchableMultiSelectProps) {
   const generatedId = useId();
   const listboxId = `${id ?? generatedId}-listbox`;
-  const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLDivElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
+  const [pos, setPos] = useState({ top: 0, left: 0, width: 0 });
 
   const optionMap = useMemo(() => new Map(options.map((o) => [o.value, o])), [options]);
 
@@ -50,9 +53,31 @@ export function SearchableMultiSelect({
   const visible = useMemo(() => filtered.slice(0, MAX_RENDERED), [filtered]);
   const atLimit = max !== undefined && value.length >= max;
 
+  const updatePos = useCallback(() => {
+    if (!triggerRef.current) return;
+    const rect = triggerRef.current.getBoundingClientRect();
+    setPos({ top: rect.bottom + 4, left: rect.left, width: rect.width });
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    updatePos();
+    window.addEventListener('scroll', updatePos, true);
+    window.addEventListener('resize', updatePos);
+    return () => {
+      window.removeEventListener('scroll', updatePos, true);
+      window.removeEventListener('resize', updatePos);
+    };
+  }, [open, updatePos]);
+
   useEffect(() => {
     const onDocClick = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (
+        triggerRef.current &&
+        !triggerRef.current.contains(target) &&
+        (!dropdownRef.current || !dropdownRef.current.contains(target))
+      ) {
         setOpen(false);
       }
     };
@@ -104,7 +129,7 @@ export function SearchableMultiSelect({
   };
 
   return (
-    <div ref={containerRef} className="relative w-full space-y-1.5">
+    <div className="relative w-full space-y-1.5">
       {value.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
           {value.map((v) => {
@@ -135,6 +160,7 @@ export function SearchableMultiSelect({
       )}
 
       <div
+        ref={triggerRef}
         className={cn(
           'flex items-center gap-1.5 min-h-10 px-3 rounded-lg glass-strong text-sm text-olive-900',
           disabled && 'opacity-50 pointer-events-none',
@@ -175,95 +201,99 @@ export function SearchableMultiSelect({
         </button>
       </div>
 
-      {open && (
-        <div
-          id={listboxId}
-          role="listbox"
-          aria-multiselectable="true"
-          className="absolute left-0 right-0 mt-1 z-30 max-h-60 overflow-y-auto rounded-xl bg-white/95 backdrop-blur-md border border-olive-900/15 shadow-lg py-1"
-        >
-          <div className="flex items-center justify-between px-3 py-1.5 border-b border-olive-900/10 text-[11px]">
-            <button
-              type="button"
-              onClick={selectAllFiltered}
-              className="text-olive-700 hover:text-olive-900 font-semibold cursor-pointer"
-            >
-              Tout sélectionner (filtrés)
-            </button>
-            {value.length > 0 && (
+      {open &&
+        createPortal(
+          <div
+            ref={dropdownRef}
+            id={listboxId}
+            role="listbox"
+            aria-multiselectable="true"
+            style={{ position: 'fixed', top: pos.top, left: pos.left, width: pos.width, zIndex: 35 }}
+            className="max-h-60 overflow-y-auto rounded-xl bg-white/95 backdrop-blur-md border border-olive-900/15 shadow-xl py-1"
+          >
+            <div className="flex items-center justify-between px-3 py-1.5 border-b border-olive-900/10 text-[11px]">
               <button
                 type="button"
-                onClick={() => onChange([])}
-                className="text-[#b33a3a] hover:underline font-medium cursor-pointer"
+                onClick={selectAllFiltered}
+                className="text-olive-700 hover:text-olive-900 font-semibold cursor-pointer"
               >
-                Effacer
+                Tout sélectionner (filtrés)
               </button>
-            )}
-          </div>
+              {value.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onChange([])}
+                  className="text-[#b33a3a] hover:underline font-medium cursor-pointer"
+                >
+                  Effacer
+                </button>
+              )}
+            </div>
 
-          {isLoading ? (
-            <div className="px-3 py-2.5 text-xs text-olive-700/70">Chargement…</div>
-          ) : visible.length === 0 ? (
-            <div className="px-3 py-2.5 text-xs text-olive-700/70">Aucun résultat</div>
-          ) : (
-            <>
-              {visible.map((opt, idx) => {
-                const isSelected = value.includes(opt.value);
-                const isBlocked = Boolean(opt.disabled) || (!isSelected && atLimit);
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    role="option"
-                    aria-selected={isSelected}
-                    disabled={isBlocked}
-                    onClick={() => toggleValue(opt)}
-                    className={cn(
-                      'w-full text-left px-3 py-2 min-h-10 flex items-center justify-between gap-2 text-xs transition-colors',
-                      isBlocked
-                        ? 'opacity-50 cursor-not-allowed'
-                        : idx === activeIndex
-                          ? 'bg-olive-600/15 text-olive-900 cursor-pointer'
-                          : 'hover:bg-olive-600/10 text-olive-900 cursor-pointer',
-                      isSelected && 'bg-olive-600/10 font-medium',
-                    )}
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span
-                        className={cn(
-                          'h-4 w-4 rounded border grid place-items-center shrink-0',
-                          isSelected ? 'bg-olive-600 border-olive-600 text-white' : 'border-olive-900/25',
-                        )}
-                      >
-                        {isSelected && <Check className="h-3 w-3" />}
-                      </span>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="truncate">{opt.label}</span>
-                          {opt.badge && (
-                            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-red-100 text-red-700">
-                              {opt.badge}
-                            </span>
+            {isLoading ? (
+              <div className="px-3 py-2.5 text-xs text-olive-700/70">Chargement…</div>
+            ) : visible.length === 0 ? (
+              <div className="px-3 py-2.5 text-xs text-olive-700/70">Aucun résultat</div>
+            ) : (
+              <>
+                {visible.map((opt, idx) => {
+                  const isSelected = value.includes(opt.value);
+                  const isBlocked = Boolean(opt.disabled) || (!isSelected && atLimit);
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      disabled={isBlocked}
+                      onClick={() => toggleValue(opt)}
+                      className={cn(
+                        'w-full text-left px-3 py-2 min-h-10 flex items-center justify-between gap-2 text-xs transition-colors',
+                        isBlocked
+                          ? 'opacity-50 cursor-not-allowed'
+                          : idx === activeIndex
+                            ? 'bg-olive-600/15 text-olive-900 cursor-pointer'
+                            : 'hover:bg-olive-600/10 text-olive-900 cursor-pointer',
+                        isSelected && 'bg-olive-600/10 font-medium',
+                      )}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className={cn(
+                            'h-4 w-4 rounded border grid place-items-center shrink-0',
+                            isSelected ? 'bg-olive-600 border-olive-600 text-white' : 'border-olive-900/25',
+                          )}
+                        >
+                          {isSelected && <Check className="h-3 w-3" />}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="truncate">{opt.label}</span>
+                            {opt.badge && (
+                              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-red-100 text-red-700">
+                                {opt.badge}
+                              </span>
+                            )}
+                          </div>
+                          {opt.description && (
+                            <div className="text-[11px] text-olive-700/75 truncate tabnum">{opt.description}</div>
                           )}
                         </div>
-                        {opt.description && (
-                          <div className="text-[11px] text-olive-700/75 truncate tabnum">{opt.description}</div>
-                        )}
                       </div>
-                    </div>
-                    {opt.hint && <span className="text-[10px] text-[#b45309] shrink-0">{opt.hint}</span>}
-                  </button>
-                );
-              })}
-              {filtered.length > MAX_RENDERED && (
-                <div className="px-3 py-1.5 text-[11px] text-olive-700/75 border-t border-olive-900/10">
-                  Affinez la recherche ({filtered.length - MAX_RENDERED} autres)
-                </div>
-              )}
-            </>
-          )}
-        </div>
-      )}
+                      {opt.hint && <span className="text-[10px] text-[#b45309] shrink-0">{opt.hint}</span>}
+                    </button>
+                  );
+                })}
+                {filtered.length > MAX_RENDERED && (
+                  <div className="px-3 py-1.5 text-[11px] text-olive-700/75 border-t border-olive-900/10">
+                    Affinez la recherche ({filtered.length - MAX_RENDERED} autres)
+                  </div>
+                )}
+              </>
+            )}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

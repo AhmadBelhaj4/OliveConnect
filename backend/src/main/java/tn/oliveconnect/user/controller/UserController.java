@@ -25,7 +25,7 @@ public class UserController {
     public UserResponse me(@AuthenticationPrincipal AuthUser me) { return auth.me(me); }
 
     @GetMapping("/team-leaders")
-    @PreAuthorize("hasRole('COLLECTION_MANAGER')")
+    @PreAuthorize("hasAnyRole('COLLECTION_MANAGER','ADMIN')")
     public List<UserResponse> listTeamLeaders() {
         return users.findByRoleAndActiveTrue(Role.TEAM_LEADER)
                 .stream()

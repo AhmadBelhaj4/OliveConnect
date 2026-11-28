@@ -1,4 +1,5 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronDown, Search, X } from 'lucide-react';
 import { cn } from '../lib/utils';
 
@@ -42,10 +43,12 @@ export function SearchableSelect({
 }: SearchableSelectProps) {
   const generatedId = useId();
   const listboxId = `${id ?? generatedId}-listbox`;
-  const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLDivElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
+  const [pos, setPos] = useState({ top: 0, left: 0, width: 0 });
 
   const selected = useMemo(() => options.find((o) => o.value === value) ?? null, [options, value]);
 
@@ -57,9 +60,31 @@ export function SearchableSelect({
 
   const visible = useMemo(() => filtered.slice(0, MAX_RENDERED), [filtered]);
 
+  const updatePos = useCallback(() => {
+    if (!triggerRef.current) return;
+    const rect = triggerRef.current.getBoundingClientRect();
+    setPos({ top: rect.bottom + 4, left: rect.left, width: rect.width });
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    updatePos();
+    window.addEventListener('scroll', updatePos, true);
+    window.addEventListener('resize', updatePos);
+    return () => {
+      window.removeEventListener('scroll', updatePos, true);
+      window.removeEventListener('resize', updatePos);
+    };
+  }, [open, updatePos]);
+
   useEffect(() => {
     const onDocClick = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (
+        triggerRef.current &&
+        !triggerRef.current.contains(target) &&
+        (!dropdownRef.current || !dropdownRef.current.contains(target))
+      ) {
         setOpen(false);
         setQuery('');
       }
@@ -101,8 +126,9 @@ export function SearchableSelect({
   };
 
   return (
-    <div ref={containerRef} className="relative w-full">
+    <div className="relative w-full">
       <div
+        ref={triggerRef}
         className={cn(
           'flex items-center gap-1.5 min-h-10 px-3 rounded-lg glass-strong text-sm text-olive-900 transition-colors',
           disabled && 'opacity-50 pointer-events-none',
@@ -152,63 +178,67 @@ export function SearchableSelect({
         </button>
       </div>
 
-      {open && (
-        <div
-          id={listboxId}
-          role="listbox"
-          className="absolute left-0 right-0 mt-1 z-30 max-h-60 overflow-y-auto rounded-xl bg-white/95 backdrop-blur-md border border-olive-900/15 shadow-lg py-1"
-        >
-          {isLoading ? (
-            <div className="px-3 py-2.5 text-xs text-olive-700/70">Chargement…</div>
-          ) : visible.length === 0 ? (
-            <div className="px-3 py-2.5 text-xs text-olive-700/70">Aucun résultat</div>
-          ) : (
-            <>
-              {visible.map((opt, idx) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  role="option"
-                  aria-selected={opt.value === value}
-                  disabled={opt.disabled}
-                  onClick={() => selectOption(opt)}
-                  className={cn(
-                    'w-full text-left px-3 py-2 min-h-10 flex items-center justify-between gap-2 text-xs transition-colors',
-                    opt.disabled
-                      ? 'opacity-50 cursor-not-allowed bg-olive-900/5'
-                      : idx === activeIndex
-                        ? 'bg-olive-600/15 text-olive-900 cursor-pointer'
-                        : 'hover:bg-olive-600/10 text-olive-900 cursor-pointer',
-                    opt.value === value && 'font-semibold bg-olive-600/10',
-                  )}
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="truncate">{opt.label}</span>
-                      {opt.badge && (
-                        <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-red-100 text-red-700">
-                          {opt.badge}
-                        </span>
+      {open &&
+        createPortal(
+          <div
+            ref={dropdownRef}
+            id={listboxId}
+            role="listbox"
+            style={{ position: 'fixed', top: pos.top, left: pos.left, width: pos.width, zIndex: 35 }}
+            className="max-h-60 overflow-y-auto rounded-xl bg-white/95 backdrop-blur-md border border-olive-900/15 shadow-xl py-1"
+          >
+            {isLoading ? (
+              <div className="px-3 py-2.5 text-xs text-olive-700/70">Chargement…</div>
+            ) : visible.length === 0 ? (
+              <div className="px-3 py-2.5 text-xs text-olive-700/70">Aucun résultat</div>
+            ) : (
+              <>
+                {visible.map((opt, idx) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="option"
+                    aria-selected={opt.value === value}
+                    disabled={opt.disabled}
+                    onClick={() => selectOption(opt)}
+                    className={cn(
+                      'w-full text-left px-3 py-2 min-h-10 flex items-center justify-between gap-2 text-xs transition-colors',
+                      opt.disabled
+                        ? 'opacity-50 cursor-not-allowed bg-olive-900/5'
+                        : idx === activeIndex
+                          ? 'bg-olive-600/15 text-olive-900 cursor-pointer'
+                          : 'hover:bg-olive-600/10 text-olive-900 cursor-pointer',
+                      opt.value === value && 'font-semibold bg-olive-600/10',
+                    )}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="truncate">{opt.label}</span>
+                        {opt.badge && (
+                          <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-red-100 text-red-700">
+                            {opt.badge}
+                          </span>
+                        )}
+                      </div>
+                      {opt.description && (
+                        <div className="text-[11px] text-olive-700/75 truncate tabnum">{opt.description}</div>
                       )}
                     </div>
-                    {opt.description && (
-                      <div className="text-[11px] text-olive-700/75 truncate tabnum">{opt.description}</div>
+                    {opt.hint && (
+                      <span className="text-[10px] text-[#b45309] shrink-0 font-medium">{opt.hint}</span>
                     )}
+                  </button>
+                ))}
+                {filtered.length > MAX_RENDERED && (
+                  <div className="px-3 py-1.5 text-[11px] text-olive-700/75 border-t border-olive-900/10">
+                    Affinez la recherche ({filtered.length - MAX_RENDERED} autres)
                   </div>
-                  {opt.hint && (
-                    <span className="text-[10px] text-[#b45309] shrink-0 font-medium">{opt.hint}</span>
-                  )}
-                </button>
-              ))}
-              {filtered.length > MAX_RENDERED && (
-                <div className="px-3 py-1.5 text-[11px] text-olive-700/75 border-t border-olive-900/10">
-                  Affinez la recherche ({filtered.length - MAX_RENDERED} autres)
-                </div>
-              )}
-            </>
-          )}
-        </div>
-      )}
+                )}
+              </>
+            )}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

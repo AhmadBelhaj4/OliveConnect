@@ -26,7 +26,7 @@ const QUALITY_OPTIONS: { grade: QualityGrade; title: string; subtitle: string }[
 export function PressPage() {
   const qc = useQueryClient();
   const { user } = useAuth();
-  const canManagePress = user?.role === 'PRESS_MANAGER';
+  const canManagePress = user?.role === 'PRESS_MANAGER' || user?.role === 'ADMIN';
 
   const [pressId, setPressId] = useState('');
   const [tourId, setTourId] = useState('');

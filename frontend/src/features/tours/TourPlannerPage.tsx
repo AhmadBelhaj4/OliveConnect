@@ -35,7 +35,7 @@ export function TourPlannerPage() {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const { user } = useAuth();
-  const canPlan = user?.role === 'COLLECTION_MANAGER';
+  const canPlan = user?.role === 'COLLECTION_MANAGER' || user?.role === 'ADMIN';
   const { printingTourId, tourToPrint, printError, printTour } = usePrintTour();
 
   const [tourDate, setTourDate] = useState(new Date(Date.now() + 86400000).toISOString().slice(0, 10));

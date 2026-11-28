@@ -415,7 +415,7 @@ public class TourService {
 
     // --- helpers privés ---------------------------------------------------------
     private void assertAssignedLeaderOrManager(AuthUser me, TourDocument t) {
-        if (me.hasRole(Role.COLLECTION_MANAGER)) return;
+        if (me.hasRole(Role.COLLECTION_MANAGER) || me.hasRole(Role.ADMIN)) return;
         if (me.hasRole(Role.TEAM_LEADER) && me.id().equals(t.getTeamLeaderId())) return;
         throw ApiException.accessDenied("Vous n'êtes pas le chef d'équipe assigné à cette tournée.");
     }

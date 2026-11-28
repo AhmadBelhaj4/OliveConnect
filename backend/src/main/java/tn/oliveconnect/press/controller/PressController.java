@@ -27,14 +27,14 @@ public class PressController {
     }
 
     @PatchMapping("/presses/{id}/capacity")
-    @PreAuthorize("hasRole('PRESS_MANAGER')")
+    @PreAuthorize("hasAnyRole('PRESS_MANAGER','ADMIN')")
     public PressResponse updateCapacity(@PathVariable String id, @Valid @RequestBody PressCapacityPatchRequest req) {
         return service.updateCapacity(id, req);
     }
 
     @PostMapping("/press-receptions")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasRole('PRESS_MANAGER')")
+    @PreAuthorize("hasAnyRole('PRESS_MANAGER','ADMIN')")
     public PressReceptionResponse record(@AuthenticationPrincipal AuthUser me,
                                          @Valid @RequestBody PressReceptionCreateRequest req) {
         return service.recordReception(me, req);

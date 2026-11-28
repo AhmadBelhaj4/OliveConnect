@@ -26,7 +26,7 @@ public class TourController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasRole('COLLECTION_MANAGER')")
+    @PreAuthorize("hasAnyRole('COLLECTION_MANAGER','ADMIN')")
     public TourResponse create(@Valid @RequestBody TourCreateRequest req) { return service.create(req); }
 
     @GetMapping
@@ -59,13 +59,13 @@ public class TourController {
     }
 
     @PostMapping("/{id}/plan")
-    @PreAuthorize("hasRole('COLLECTION_MANAGER')")
+    @PreAuthorize("hasAnyRole('COLLECTION_MANAGER','ADMIN')")
     public TourResponse plan(@PathVariable String id, @Valid @RequestBody TourPlanRequest req) {
         return service.plan(id, req);
     }
 
     @PostMapping("/{id}/start")
-    @PreAuthorize("hasAnyRole('TEAM_LEADER','COLLECTION_MANAGER')")
+    @PreAuthorize("hasAnyRole('TEAM_LEADER','COLLECTION_MANAGER','ADMIN')")
     public TourResponse start(@AuthenticationPrincipal AuthUser me, @PathVariable String id) {
         return service.start(me, id);
     }
@@ -78,13 +78,13 @@ public class TourController {
     }
 
     @PostMapping("/{id}/complete")
-    @PreAuthorize("hasAnyRole('TEAM_LEADER','COLLECTION_MANAGER')")
+    @PreAuthorize("hasAnyRole('TEAM_LEADER','COLLECTION_MANAGER','ADMIN')")
     public TourResponse complete(@AuthenticationPrincipal AuthUser me, @PathVariable String id) {
         return service.complete(me, id);
     }
 
     @PostMapping("/{id}/cancel")
-    @PreAuthorize("hasRole('COLLECTION_MANAGER')")
+    @PreAuthorize("hasAnyRole('COLLECTION_MANAGER','ADMIN')")
     public TourResponse cancel(@PathVariable String id) { return service.cancel(id); }
 
     @DeleteMapping("/{id}")
