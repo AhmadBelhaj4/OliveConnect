@@ -46,6 +46,11 @@ import {
   type WorkerFormValues,
 } from './resourceSchemas';
 
+const workerStatusStyles: Record<ResourceStatus, { label: string; bg: string; fg: string }> = {
+  ...resourceStatusStyles,
+  MAINTENANCE: { ...resourceStatusStyles.MAINTENANCE, label: 'Indisponible' },
+};
+
 type ResourceTab = 'ouvriers' | 'vehicules' | 'bennes' | 'calendrier';
 
 const TABS: { id: ResourceTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
@@ -395,7 +400,7 @@ export function ResourcesPage() {
                       className="h-8 px-2 rounded-lg glass-strong text-xs text-olive-900"
                     >
                       <option value="AVAILABLE">Disponible</option>
-                      <option value="MAINTENANCE">Maintenance</option>
+                      <option value="MAINTENANCE">Indisponible</option>
                     </select>
                     <button
                       type="button"
@@ -433,7 +438,7 @@ export function ResourcesPage() {
                       )}
                     </div>
                     <div className="flex items-center gap-1.5">
-                      <StatusBadge style={resourceStatusStyles[w.status]} size="sm" />
+                      <StatusBadge style={workerStatusStyles[w.status]} size="sm" />
                       <button
                         type="button"
                         aria-label="Modifier ouvrier"
@@ -793,9 +798,11 @@ export function ResourcesPage() {
                   </div>
                 ) : (
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
+                    <div className="flex items-center gap-2">
                       <span className="font-semibold text-sm text-olive-900">{b.code}</span>
-                      <span className="text-xs text-olive-700/80 ml-2 tabnum">{b.capacityKg} kg</span>
+                      <span className="px-2 py-0.5 rounded-full bg-olive-600/10 text-olive-800 text-xs font-medium tabnum">
+                        Capacité : {b.capacityKg} kg
+                      </span>
                     </div>
                     <div className="flex items-center gap-1.5">
                       <StatusBadge style={resourceStatusStyles[b.status]} size="sm" />

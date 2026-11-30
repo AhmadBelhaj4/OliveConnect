@@ -123,6 +123,13 @@ export function TourPlannerPage() {
     return selectedVehicles.reduce((sum, id) => sum + (vMap.get(id) ?? 0), 0);
   }, [selectedVehicles, availQuery.data]);
 
+  const totalBinCapKg = useMemo(() => {
+    const bMap = new Map((availQuery.data?.bins ?? []).map((b) => [b.id, b.capacityKg]));
+    return selectedBins.reduce((sum, id) => sum + (bMap.get(id) ?? 0), 0);
+  }, [selectedBins, availQuery.data]);
+
+  const insufficientBins = selectedRequests.length > 0 && selectedRequests.length > selectedBins.length;
+
   const moveStop = (index: number, dir: -1 | 1) => {
     const target = index + dir;
     if (target < 0 || target >= selectedRequests.length) return;
@@ -279,8 +286,11 @@ export function TourPlannerPage() {
 
           {/* 1. Demandes APPROVED */}
           <div className="p-3 rounded-xl glass-subtle space-y-2">
-            <div className="text-xs font-semibold uppercase tracking-wide text-olive-800">
-              1. Demandes APPROVED ({approvedQuery.data?.totalElements ?? 0})
+            <div>
+              <div className="text-xs font-semibold uppercase tracking-wide text-olive-800">
+                1. Demandes APPROVED ({approvedQuery.data?.totalElements ?? 0})
+              </div>
+              <p className="text-[11px] text-olive-700/75">Les vergers à récolter lors de cette tournée</p>
             </div>
             <SearchableMultiSelect
               id="picker-requests"
@@ -338,9 +348,12 @@ export function TourPlannerPage() {
           {/* 2. Véhicules libres */}
           <div className="p-3 rounded-xl glass-subtle space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wide text-olive-800">
-                2. Véhicules libres ({availQuery.data?.vehicles.length ?? 0})
-              </span>
+              <div>
+                <span className="text-xs font-semibold uppercase tracking-wide text-olive-800">
+                  2. Véhicules libres ({availQuery.data?.vehicles.length ?? 0})
+                </span>
+                <p className="text-[11px] text-olive-700/75">Les camions/tracteurs qui transporteront les bennes</p>
+              </div>
               {selectedRequests.length > 0 && (
                 <span
                   className={`text-[11px] font-medium tabnum ${
@@ -370,8 +383,11 @@ export function TourPlannerPage() {
           {/* 3 & 4. Ouvriers + Bennes */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="p-3 rounded-xl glass-subtle space-y-2">
-              <div className="text-xs font-semibold uppercase tracking-wide text-olive-800">
-                3. Ouvriers libres ({availQuery.data?.workers.length ?? 0})
+              <div>
+                <div className="text-xs font-semibold uppercase tracking-wide text-olive-800">
+                  3. Ouvriers libres ({availQuery.data?.workers.length ?? 0})
+                </div>
+                <p className="text-[11px] text-olive-700/75">L&apos;équipe de cueillette</p>
               </div>
               <SearchableMultiSelect
                 id="picker-workers"
@@ -390,8 +406,22 @@ export function TourPlannerPage() {
             </div>
 
             <div className="p-3 rounded-xl glass-subtle space-y-2">
-              <div className="text-xs font-semibold uppercase tracking-wide text-olive-800">
-                4. Bennes libres ({availQuery.data?.bins.length ?? 0})
+              <div className="flex flex-wrap items-center justify-between gap-1">
+                <div>
+                  <div className="text-xs font-semibold uppercase tracking-wide text-olive-800">
+                    4. Bennes libres ({availQuery.data?.bins.length ?? 0})
+                  </div>
+                  <p className="text-[11px] text-olive-700/75">1 benne min. par arrêt</p>
+                </div>
+                {selectedRequests.length > 0 && (
+                  <span
+                    className={`text-[11px] font-medium tabnum ${
+                      totalBinCapKg < totalPlannedKg ? 'text-[#b45309]' : 'text-[#2e7d32]'
+                    }`}
+                  >
+                    {totalBinCapKg} / {totalPlannedKg} kg
+                  </span>
+                )}
               </div>
               <SearchableMultiSelect
                 id="picker-bins"
@@ -410,6 +440,20 @@ export function TourPlannerPage() {
             </div>
           </div>
 
+          {insufficientBins && (
+            <div className="px-3.5 py-2.5 rounded-xl bg-[#fef3c7] text-[#92400e] border border-[#f59e0b]/30 text-xs font-medium space-y-1">
+              <div>
+                ⚠️ Vous avez <strong>{selectedRequests.length}</strong> demande(s) sélectionnée(s) mais seulement{' '}
+                <strong>{selectedBins.length}</strong> benne(s). Chaque arrêt nécessite au moins une benne.
+              </div>
+              <div className="text-[11px] opacity-90">
+                {(availQuery.data?.bins.length ?? 0) === 0
+                  ? 'Aucune benne libre à cette date : choisissez une autre date ou ajoutez/libérez des bennes dans Ressources.'
+                  : 'Sélectionnez davantage de bennes ou réduisez le nombre de demandes.'}
+              </div>
+            </div>
+          )}
+
           <button
             onClick={() => planMutation.mutate()}
             disabled={
@@ -418,7 +462,8 @@ export function TourPlannerPage() {
               selectedRequests.length === 0 ||
               selectedVehicles.length === 0 ||
               selectedWorkers.length === 0 ||
-              selectedBins.length === 0
+              selectedBins.length === 0 ||
+              insufficientBins
             }
             className="w-full h-10 rounded-lg bg-olive-600 hover:bg-olive-700 text-cream-50 text-sm font-semibold transition-colors disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
           >

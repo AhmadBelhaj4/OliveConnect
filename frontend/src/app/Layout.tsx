@@ -23,6 +23,7 @@ import { useAuth } from '../features/auth/AuthContext';
 import { GlassCard } from '../components/GlassCard';
 import { GuidedTourModal } from '../components/GuidedTourModal';
 import { ErrorBoundary } from '../components/ErrorBoundary';
+import { NotificationBell } from '../components/NotificationBell';
 import { cn } from '../lib/utils';
 import type { Role } from '../types/contract';
 import oliveLogo from '../assets/olive-logo.png';
@@ -95,6 +96,7 @@ export function Layout() {
                     {user.role}
                   </span>
                 </div>
+                <NotificationBell />
                 <button
                   type="button"
                   onClick={() => {

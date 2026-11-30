@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, ChevronLeft, ChevronRight, ClipboardCheck, Factory } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, ClipboardCheck, Factory, Trash2 } from 'lucide-react';
 import { ApiClientError, apiFetch } from '../../api/http';
 import { GlassCard } from '../../components/GlassCard';
 import { SearchableSelect } from '../../components/SearchableSelect';
@@ -27,6 +27,7 @@ export function PressPage() {
   const qc = useQueryClient();
   const { user } = useAuth();
   const canManagePress = user?.role === 'PRESS_MANAGER' || user?.role === 'ADMIN';
+  const isAdmin = user?.role === 'ADMIN';
 
   const [pressId, setPressId] = useState('');
   const [tourId, setTourId] = useState('');
@@ -37,16 +38,21 @@ export function PressPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [historyPage, setHistoryPage] = useState(0);
+  const [pressPage, setPressPage] = useState(0);
+  const [pressSort, setPressSort] = useState<'name' | 'capacity_desc' | 'pct_desc'>('name');
+  const [pressFilter, setPressFilter] = useState('');
+  const [confirmDeletePressId, setConfirmDeletePressId] = useState<string | null>(null);
+  const [confirmDeleteReceptionId, setConfirmDeleteReceptionId] = useState<string | null>(null);
   const [capacityDraft, setCapacityDraft] = useState<Record<string, string>>({});
   const [capacityError, setCapacityError] = useState<Record<string, string>>({});
 
   const pressesQuery = useQuery({
     queryKey: ['presses'],
-    queryFn: () => apiFetch<PageResponse<PressResponse>>('/presses'),
+    queryFn: () => apiFetch<PageResponse<PressResponse>>('/presses?size=100'),
   });
   const receptionsQuery = useQuery({
     queryKey: ['press-receptions', historyPage],
-    queryFn: () => apiFetch<PageResponse<PressReceptionResponse>>(`/press-receptions?page=${historyPage}&size=10`),
+    queryFn: () => apiFetch<PageResponse<PressReceptionResponse>>(`/press-receptions?page=${historyPage}&size=5`),
   });
   const allReceptionsQuery = useQuery({
     queryKey: ['press-receptions', 'all-for-dedup'],
@@ -180,6 +186,56 @@ export function PressPage() {
     }
     capacityMutation.mutate({ id: p.id, availableCapacityKg: val });
   };
+
+  const deletePressMutation = useMutation({
+    mutationFn: (id: string) => apiFetch<void>(`/presses/${id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      setConfirmDeletePressId(null);
+      setErrorMsg(null);
+      qc.invalidateQueries({ queryKey: ['presses'] });
+    },
+    onError: (err) => {
+      setConfirmDeletePressId(null);
+      setErrorMsg(err instanceof ApiClientError ? err.apiError.message : 'Erreur suppression pressoir');
+    },
+  });
+
+  const deleteReceptionMutation = useMutation({
+    mutationFn: (id: string) => apiFetch<void>(`/press-receptions/${id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      setConfirmDeleteReceptionId(null);
+      setErrorMsg(null);
+      qc.invalidateQueries({ queryKey: ['press-receptions'] });
+    },
+    onError: (err) => {
+      setConfirmDeleteReceptionId(null);
+      setErrorMsg(err instanceof ApiClientError ? err.apiError.message : 'Erreur suppression réception');
+    },
+  });
+
+  const sortedFilteredPresses = useMemo(() => {
+    const q = pressFilter.trim().toLowerCase();
+    const list = (pressesQuery.data?.content ?? []).filter((p) =>
+      !q || p.name.toLowerCase().includes(q),
+    );
+    return [...list].sort((a, b) => {
+      if (pressSort === 'capacity_desc') return b.availableCapacityKg - a.availableCapacityKg;
+      if (pressSort === 'pct_desc') {
+        const pctA = a.dailyCapacityKg ? a.availableCapacityKg / a.dailyCapacityKg : 0;
+        const pctB = b.dailyCapacityKg ? b.availableCapacityKg / b.dailyCapacityKg : 0;
+        return pctB - pctA;
+      }
+      return a.name.localeCompare(b.name);
+    });
+  }, [pressesQuery.data, pressFilter, pressSort]);
+
+  const PRESS_PAGE_SIZE = 2;
+  const pressTotalPages = Math.max(1, Math.ceil(sortedFilteredPresses.length / PRESS_PAGE_SIZE));
+  const safePressPage = Math.min(pressPage, pressTotalPages - 1);
+  const pagedPresses = sortedFilteredPresses.slice(
+    safePressPage * PRESS_PAGE_SIZE,
+    safePressPage * PRESS_PAGE_SIZE + PRESS_PAGE_SIZE,
+  );
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
@@ -408,21 +464,76 @@ export function PressPage() {
           </div>
         )}
 
-        <GlassCard className="p-5">
-          <div className="flex items-center gap-2 mb-3">
-            <Factory className="h-4 w-4 text-olive-700" />
-            <h2 className="font-display font-semibold text-base text-olive-900">Capacité des pressoirs</h2>
+        <GlassCard className="p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Factory className="h-4 w-4 text-olive-700" />
+              <h2 className="font-display font-semibold text-base text-olive-900">
+                Capacité des pressoirs ({sortedFilteredPresses.length})
+              </h2>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                value={pressFilter}
+                onChange={(e) => { setPressFilter(e.target.value); setPressPage(0); }}
+                placeholder="Filtrer par nom…"
+                className="h-8 w-36 px-2.5 rounded-lg glass-strong text-xs text-olive-900 outline-none"
+              />
+              <select
+                value={pressSort}
+                onChange={(e) => { setPressSort(e.target.value as typeof pressSort); setPressPage(0); }}
+                aria-label="Trier les pressoirs"
+                className="h-8 px-2.5 rounded-lg glass-strong text-xs text-olive-900 outline-none"
+              >
+                <option value="name">Nom (A → Z)</option>
+                <option value="capacity_desc">Capacité dispo (décroiss.)</option>
+                <option value="pct_desc">Taux dispo (%)</option>
+              </select>
+            </div>
           </div>
           <div className="space-y-3">
-            {pressesQuery.data?.content.map((p) => {
+            {pagedPresses.map((p) => {
               const pct = Math.round((p.availableCapacityKg / p.dailyCapacityKg) * 100);
               return (
                 <div key={p.id} className="p-3.5 rounded-xl glass-subtle space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-semibold text-sm text-olive-900">{p.name}</span>
-                    <span className="text-xs text-olive-700/80 tabnum">
-                      <strong>{p.availableCapacityKg.toLocaleString('fr-FR')}</strong> / {p.dailyCapacityKg.toLocaleString('fr-FR')} kg ({pct} %)
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs text-olive-700/80 tabnum">
+                        <strong>{p.availableCapacityKg.toLocaleString('fr-FR')}</strong> / {p.dailyCapacityKg.toLocaleString('fr-FR')} kg ({pct} %)
+                      </span>
+                      {isAdmin && (
+                        confirmDeletePressId === p.id ? (
+                          <span className="inline-flex items-center gap-1 text-xs">
+                            <button
+                              type="button"
+                              onClick={() => deletePressMutation.mutate(p.id)}
+                              disabled={deletePressMutation.isPending}
+                              className="px-2 py-0.5 rounded bg-[#b33a3a] text-white font-semibold cursor-pointer"
+                            >
+                              Oui
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeletePressId(null)}
+                              className="px-2 py-0.5 rounded glass-strong text-olive-900 font-semibold cursor-pointer"
+                            >
+                              Non
+                            </button>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeletePressId(p.id)}
+                            title="Supprimer ce pressoir"
+                            className="p-1 rounded hover:bg-[#fee2e2] text-olive-700/70 hover:text-[#b33a3a] cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )
+                      )}
+                    </div>
                   </div>
                   <div className="h-2 rounded-full bg-olive-900/10 overflow-hidden">
                     <div className="h-full rounded-full bg-olive-600 transition-all" style={{ width: `${pct}%` }} />
@@ -461,6 +572,29 @@ export function PressPage() {
               );
             })}
           </div>
+          {pressTotalPages > 1 && (
+            <div className="flex items-center justify-between pt-2 border-t border-olive-900/10">
+              <button
+                type="button"
+                onClick={() => setPressPage((p) => Math.max(0, p - 1))}
+                disabled={safePressPage === 0}
+                className="inline-flex items-center gap-1 px-2.5 h-8 rounded-lg glass-subtle text-xs font-semibold text-olive-900 disabled:opacity-40 cursor-pointer"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" /> Précédent
+              </button>
+              <span className="text-xs text-olive-800 tabnum">
+                Page {safePressPage + 1} / {pressTotalPages}
+              </span>
+              <button
+                type="button"
+                onClick={() => setPressPage((p) => Math.min(pressTotalPages - 1, p + 1))}
+                disabled={safePressPage + 1 >= pressTotalPages}
+                className="inline-flex items-center gap-1 px-2.5 h-8 rounded-lg glass-subtle text-xs font-semibold text-olive-900 disabled:opacity-40 cursor-pointer"
+              >
+                Suivant <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
         </GlassCard>
 
         <GlassCard className="p-5 space-y-3">
@@ -486,7 +620,39 @@ export function PressPage() {
                     </div>
                     {r.notes && <div className="text-olive-700 italic">{r.notes}</div>}
                   </div>
-                  <StatusBadge style={qualityGradeStyles[r.qualityGrade]} size="sm" />
+                  <div className="flex items-center gap-2">
+                    <StatusBadge style={qualityGradeStyles[r.qualityGrade]} size="sm" />
+                    {canManagePress && (
+                      confirmDeleteReceptionId === r.id ? (
+                        <span className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => deleteReceptionMutation.mutate(r.id)}
+                            disabled={deleteReceptionMutation.isPending}
+                            className="px-2 py-0.5 rounded bg-[#b33a3a] text-white font-semibold cursor-pointer"
+                          >
+                            Oui
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteReceptionId(null)}
+                            className="px-2 py-0.5 rounded glass-strong text-olive-900 font-semibold cursor-pointer"
+                          >
+                            Non
+                          </button>
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteReceptionId(r.id)}
+                          title="Supprimer cette réception"
+                          className="p-1 rounded hover:bg-[#fee2e2] text-olive-700/70 hover:text-[#b33a3a] cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )
+                    )}
+                  </div>
                 </div>
               );
             })}

@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, Check, Circle, Clock, Inbox, MapPin, Trash2, TriangleAlert, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Circle, Clock, Inbox, MapPin, TriangleAlert, X } from 'lucide-react';
 import { ApiClientError, apiFetch } from '../../api/http';
 import { GlassCard } from '../../components/GlassCard';
 import { StatusBadge } from '../../components/StatusBadge';
@@ -12,8 +12,6 @@ import type {
   FieldAlertResponse,
   HarvestRequestResponse,
   HarvestStatus,
-  NotificationResponse,
-  NotificationType,
   OrchardResponse,
   PageResponse,
 } from '../../types/contract';
@@ -33,28 +31,6 @@ function formatShortDate(iso: string | null | undefined): string | null {
   return iso.slice(0, 10);
 }
 
-function NotificationIcon({ type }: { type: NotificationType }) {
-  if (type === 'REQUEST_APPROVED' || type === 'COLLECTION_COMPLETED' || type === 'ALERT_RESOLVED') {
-    return (
-      <div className="h-8 w-8 rounded-md bg-[#d1f0d3] text-[#2e7d32] grid place-items-center shrink-0">
-        <Check className="h-4 w-4" />
-      </div>
-    );
-  }
-  if (type === 'REQUEST_REJECTED' || type === 'ALERT_DISMISSED') {
-    return (
-      <div className="h-8 w-8 rounded-md bg-[#fee2e2] text-[#b33a3a] grid place-items-center shrink-0">
-        <X className="h-4 w-4" />
-      </div>
-    );
-  }
-  return (
-    <div className="h-8 w-8 rounded-md bg-olive-600/15 text-olive-700 grid place-items-center shrink-0">
-      <Bell className="h-4 w-4" />
-    </div>
-  );
-}
-
 export function FarmerTrackingPage() {
   const qc = useQueryClient();
   const [orchardId, setOrchardId] = useState('');
@@ -62,54 +38,42 @@ export function FarmerTrackingPage() {
   const [priority, setPriority] = useState<AlertPriority>('HIGH');
   const [description, setDescription] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [confirmDeleteScope, setConfirmDeleteScope] = useState<'read' | 'all' | null>(null);
+  const [harvestPage, setHarvestPage] = useState(0);
+  const [alertSort, setAlertSort] = useState<'createdAt,desc' | 'createdAt,asc' | 'priority,asc' | 'priority,desc'>('createdAt,desc');
+  const [alertStatusFilter, setAlertStatusFilter] = useState<'ALL' | 'UNRESOLVED' | 'RESOLVED'>('ALL');
+  const [alertPriorityFilter, setAlertPriorityFilter] = useState<'ALL' | AlertPriority>('ALL');
+  const [alertDateFrom, setAlertDateFrom] = useState('');
+  const [alertDateTo, setAlertDateTo] = useState('');
 
   const orchardsQuery = useQuery({
     queryKey: ['orchards', 'mine'],
     queryFn: () => apiFetch<PageResponse<OrchardResponse>>('/orchards/mine'),
   });
   const harvestQuery = useQuery({
-    queryKey: ['harvest-requests', 'mine'],
-    queryFn: () => apiFetch<PageResponse<HarvestRequestResponse>>('/harvest-requests/mine'),
-    refetchInterval: 30_000,
-  });
-  const notifsQuery = useQuery({
-    queryKey: ['notifications'],
-    queryFn: () => apiFetch<PageResponse<NotificationResponse>>('/notifications'),
+    queryKey: ['harvest-requests', 'mine', harvestPage],
+    queryFn: () => apiFetch<PageResponse<HarvestRequestResponse>>(`/harvest-requests/mine?page=${harvestPage}&size=3`),
     refetchInterval: 30_000,
   });
   const alertsQuery = useQuery({
-    queryKey: ['alerts', 'mine'],
-    queryFn: () => apiFetch<PageResponse<FieldAlertResponse>>('/alerts'),
-  });
-
-  const markRead = useMutation({
-    mutationFn: (id: string) => apiFetch<NotificationResponse>(`/notifications/${id}/read`, { method: 'POST' }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['notifications'] }),
-    onError: (err) => setErrorMsg(err instanceof ApiClientError ? err.apiError.message : 'Erreur notification'),
-  });
-
-  const deleteOneNotif = useMutation({
-    mutationFn: (id: string) => apiFetch<void>(`/notifications/${id}`, { method: 'DELETE' }),
-    onSuccess: () => {
-      setErrorMsg(null);
-      qc.invalidateQueries({ queryKey: ['notifications'] });
-    },
-    onError: (err) => setErrorMsg(err instanceof ApiClientError ? err.apiError.message : 'Erreur suppression notification'),
-  });
-
-  const deleteScopeNotifs = useMutation({
-    mutationFn: (scope: 'read' | 'all') => apiFetch<void>(`/notifications?scope=${scope}`, { method: 'DELETE' }),
-    onSuccess: () => {
-      setErrorMsg(null);
-      setConfirmDeleteScope(null);
-      qc.invalidateQueries({ queryKey: ['notifications'] });
-    },
-    onError: (err) => {
-      setConfirmDeleteScope(null);
-      setErrorMsg(err instanceof ApiClientError ? err.apiError.message : 'Erreur suppression notifications');
+    queryKey: ['alerts', 'mine', alertSort, alertPriorityFilter],
+    queryFn: () => {
+      const params = new URLSearchParams({ size: '50', sort: alertSort });
+      if (alertPriorityFilter !== 'ALL') params.set('priority', alertPriorityFilter);
+      return apiFetch<PageResponse<FieldAlertResponse>>(`/alerts?${params.toString()}`);
     },
   });
+
+  const filteredAlerts = useMemo(() => {
+    const raw = alertsQuery.data?.content ?? [];
+    return raw.filter((a) => {
+      if (alertStatusFilter === 'UNRESOLVED' && (a.status === 'RESOLVED' || a.status === 'DISMISSED')) return false;
+      if (alertStatusFilter === 'RESOLVED' && a.status !== 'RESOLVED' && a.status !== 'DISMISSED') return false;
+      const createdDate = a.createdAt ? a.createdAt.slice(0, 10) : '';
+      if (alertDateFrom && createdDate < alertDateFrom) return false;
+      if (alertDateTo && createdDate > alertDateTo) return false;
+      return true;
+    });
+  }, [alertsQuery.data, alertStatusFilter, alertDateFrom, alertDateTo]);
 
   const createAlert = useMutation({
     mutationFn: () => {
@@ -257,10 +221,35 @@ export function FarmerTrackingPage() {
             );
           })}
         </div>
+
+        {(harvestQuery.data?.totalPages ?? 0) > 1 && (
+          <div className="flex items-center justify-between pt-3 mt-3 border-t border-olive-900/10">
+            <span className="text-xs text-olive-700/70 tabnum">
+              Page {harvestPage + 1} / {harvestQuery.data?.totalPages ?? 1} · {harvestQuery.data?.totalElements ?? 0} demande(s)
+            </span>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setHarvestPage((p) => Math.max(0, p - 1))}
+                disabled={harvestPage === 0}
+                className="p-1.5 rounded-lg glass-subtle text-olive-800 disabled:opacity-30 hover:bg-olive-600/10 cursor-pointer disabled:cursor-not-allowed"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setHarvestPage((p) => p + 1)}
+                disabled={!harvestQuery.data || harvestPage >= harvestQuery.data.totalPages - 1}
+                className="p-1.5 rounded-lg glass-subtle text-olive-800 disabled:opacity-30 hover:bg-olive-600/10 cursor-pointer disabled:cursor-not-allowed"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        )}
       </GlassCard>
 
-      <div className="lg:col-span-6 space-y-4">
-        <GlassCard className="p-5 space-y-3">
+      <GlassCard className="p-5 lg:col-span-5 self-start space-y-3">
           <div className="flex items-center gap-2.5">
             <div className="h-9 w-9 rounded-lg bg-[#fee2e2] text-[#b33a3a] grid place-items-center">
               <TriangleAlert className="h-4 w-4" />
@@ -314,141 +303,102 @@ export function FarmerTrackingPage() {
           <button onClick={() => createAlert.mutate()} disabled={createAlert.isPending} className="px-4 h-9 rounded-lg bg-olive-600 hover:bg-olive-700 text-cream-50 text-xs font-semibold">
             Envoyer l&apos;alerte
           </button>
-        </GlassCard>
+      </GlassCard>
 
-        <GlassCard className="p-5">
-          <h2 className="font-display font-semibold text-base text-olive-900 mb-3">
-            Mes alertes ({alertsQuery.data?.totalElements ?? 0})
+      <GlassCard className="p-5 lg:col-span-7 self-start space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-display font-semibold text-base text-olive-900">
+            Mes alertes ({filteredAlerts.length})
           </h2>
-          <div className="space-y-2.5">
-            {alertsQuery.data?.content.map((a) => (
-              <div key={a.id} className="p-3 rounded-xl glass-subtle space-y-1">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
-                    <StatusBadge style={alertPriorityStyles[a.priority]} size="sm" />
-                    <strong className="text-sm text-olive-900">{a.type}</strong>
-                  </div>
-                  <StatusBadge style={alertStatusStyles[a.status]} size="sm" />
-                </div>
-                <p className="text-xs text-olive-800">{a.description}</p>
-                {a.resolutionNote && <p className="text-xs text-[#2e7d32] font-medium">Réponse : {a.resolutionNote}</p>}
-              </div>
-            ))}
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={alertSort}
+              onChange={(e) => setAlertSort(e.target.value as typeof alertSort)}
+              aria-label="Trier les alertes"
+              className="h-8 px-2.5 rounded-lg glass-strong text-xs text-olive-900 outline-none"
+            >
+              <option value="createdAt,desc">Date : Récent → Ancien</option>
+              <option value="createdAt,asc">Date : Ancien → Récent</option>
+              <option value="priority,asc">Priorité : Haute → Basse</option>
+              <option value="priority,desc">Priorité : Basse → Haute</option>
+            </select>
+            <select
+              value={alertStatusFilter}
+              onChange={(e) => setAlertStatusFilter(e.target.value as typeof alertStatusFilter)}
+              aria-label="Filtrer par statut"
+              className="h-8 px-2.5 rounded-lg glass-strong text-xs text-olive-900 outline-none"
+            >
+              <option value="ALL">Tous les statuts</option>
+              <option value="UNRESOLVED">Non résolues</option>
+              <option value="RESOLVED">Résolues / Écartées</option>
+            </select>
+            <select
+              value={alertPriorityFilter}
+              onChange={(e) => setAlertPriorityFilter(e.target.value as typeof alertPriorityFilter)}
+              aria-label="Filtrer par priorité"
+              className="h-8 px-2.5 rounded-lg glass-strong text-xs text-olive-900 outline-none"
+            >
+              <option value="ALL">Toutes priorités</option>
+              <option value="HIGH">Haute</option>
+              <option value="MEDIUM">Moyenne</option>
+              <option value="LOW">Basse</option>
+            </select>
           </div>
-        </GlassCard>
-      </div>
+        </div>
 
-      {/* Flux de notifications inspiré de ActivityFeed.tsx */}
-      <GlassCard className="p-5 lg:col-span-6 self-start">
-        {(() => {
-          const items = notifsQuery.data?.content ?? [];
-          const unreadCount = items.filter((n) => !n.readAt).length;
-          const readCount = items.filter((n) => Boolean(n.readAt)).length;
-          return (
-            <>
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-                <div className="flex items-center gap-2">
-                  <Bell className="h-4 w-4 text-olive-700" />
-                  <h2 className="font-display font-semibold text-base text-olive-900">
-                    Mes notifications ({notifsQuery.data?.totalElements ?? 0})
-                  </h2>
-                  {unreadCount > 0 && (
-                    <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-olive-600 text-cream-50 tabnum">
-                      {unreadCount} non lue{unreadCount > 1 ? 's' : ''}
-                    </span>
-                  )}
+        <div className="flex flex-wrap items-center gap-2 text-xs text-olive-800">
+          <span>Du</span>
+          <input
+            type="date"
+            value={alertDateFrom}
+            onChange={(e) => setAlertDateFrom(e.target.value)}
+            className="h-7 px-2 rounded-lg glass-strong text-xs text-olive-900 outline-none"
+          />
+          <span>au</span>
+          <input
+            type="date"
+            value={alertDateTo}
+            onChange={(e) => setAlertDateTo(e.target.value)}
+            className="h-7 px-2 rounded-lg glass-strong text-xs text-olive-900 outline-none"
+          />
+          {(alertDateFrom || alertDateTo || alertStatusFilter !== 'ALL' || alertPriorityFilter !== 'ALL') && (
+            <button
+              type="button"
+              onClick={() => {
+                setAlertDateFrom('');
+                setAlertDateTo('');
+                setAlertStatusFilter('ALL');
+                setAlertPriorityFilter('ALL');
+              }}
+              className="px-2 py-1 rounded-md glass-subtle text-[11px] font-medium hover:bg-olive-600/10 cursor-pointer"
+            >
+              Réinitialiser
+            </button>
+          )}
+        </div>
+
+        {filteredAlerts.length === 0 && (
+          <p className="text-sm text-olive-700/70 py-2">Aucune alerte ne correspond aux filtres.</p>
+        )}
+
+        <div className="space-y-2.5">
+          {filteredAlerts.map((a) => (
+            <div key={a.id} className="p-3 rounded-xl glass-subtle space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <StatusBadge style={alertPriorityStyles[a.priority]} size="sm" />
+                  <strong className="text-sm text-olive-900">{a.type}</strong>
+                  <span className="text-[11px] text-olive-700/70 tabnum">
+                    {a.createdAt ? a.createdAt.slice(0, 10) : ''}
+                  </span>
                 </div>
-
-                {items.length > 0 && (
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    {confirmDeleteScope ? (
-                      <div className="flex items-center gap-1.5 text-xs">
-                        <span className="text-[#b33a3a] font-medium">
-                          {confirmDeleteScope === 'read' ? 'Supprimer les lues ?' : 'Tout supprimer ?'}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => deleteScopeNotifs.mutate(confirmDeleteScope)}
-                          disabled={deleteScopeNotifs.isPending}
-                          className="px-2 py-0.5 rounded bg-[#b33a3a] text-white font-semibold cursor-pointer disabled:opacity-50"
-                        >
-                          Oui
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteScope(null)}
-                          className="px-2 py-0.5 rounded glass-subtle text-olive-900 font-semibold cursor-pointer"
-                        >
-                          Non
-                        </button>
-                      </div>
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          disabled={readCount === 0}
-                          onClick={() => setConfirmDeleteScope('read')}
-                          className="px-2.5 py-1 rounded-lg glass-subtle text-[11px] font-medium text-olive-800 hover:bg-[#fee2e2] hover:text-[#b33a3a] disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
-                        >
-                          Supprimer les lues
-                        </button>
-                        <button
-                          type="button"
-                          disabled={items.length === 0}
-                          onClick={() => setConfirmDeleteScope('all')}
-                          className="px-2.5 py-1 rounded-lg glass-subtle text-[11px] font-medium text-[#b33a3a] hover:bg-[#fee2e2] disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
-                        >
-                          Tout supprimer
-                        </button>
-                      </>
-                    )}
-                  </div>
-                )}
+                <StatusBadge style={alertStatusStyles[a.status]} size="sm" />
               </div>
-
-              {items.length === 0 && <p className="text-sm text-olive-700/70">Aucune notification.</p>}
-              <ol className="space-y-2 max-h-[28rem] overflow-y-auto pr-1">
-                {items.map((n) => (
-                  <li
-                    key={n.id}
-                    className={`p-2.5 rounded-xl flex items-start gap-2.5 transition-colors ${n.readAt ? 'glass-subtle' : 'glass-strong border-l-4 border-l-olive-600'}`}
-                  >
-                    <NotificationIcon type={n.type} />
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-semibold text-olive-900 truncate">{n.type}</span>
-                        <button
-                          type="button"
-                          onClick={() => deleteOneNotif.mutate(n.id)}
-                          disabled={deleteOneNotif.isPending}
-                          aria-label="Supprimer la notification"
-                          title="Supprimer la notification"
-                          className="p-1 rounded hover:bg-[#fee2e2] text-olive-700/70 hover:text-[#b33a3a] transition-colors cursor-pointer shrink-0"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                      <p className="text-xs text-olive-800 line-clamp-2">{n.message}</p>
-                      <div className="flex items-center justify-between mt-1">
-                        <span className="text-[11px] text-olive-700/70 tabnum">
-                          {n.createdAt ? n.createdAt.slice(0, 16).replace('T', ' ') : '—'}
-                        </span>
-                        {!n.readAt && (
-                          <button
-                            onClick={() => markRead.mutate(n.id)}
-                            className="px-2 py-0.5 rounded-md bg-olive-600/15 text-olive-900 text-[11px] font-medium hover:bg-olive-600 hover:text-cream-50 cursor-pointer"
-                          >
-                            Marquer lu
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            </>
-          );
-        })()}
+              <p className="text-xs text-olive-800">{a.description}</p>
+              {a.resolutionNote && <p className="text-xs text-[#2e7d32] font-medium">Réponse : {a.resolutionNote}</p>}
+            </div>
+          ))}
+        </div>
       </GlassCard>
     </div>
   );

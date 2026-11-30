@@ -85,4 +85,17 @@ public class PressService {
     public PageResponse<PressReceptionResponse> listReceptions(Pageable pageable) {
         return PageResponse.from(receptions.findAll(pageable), PressReceptionResponse::from);
     }
+
+    public void deletePress(String id) {
+        PressDocument p = presses.findById(id).orElseThrow(() -> ApiException.notFound("Pressoir introuvable."));
+        presses.delete(p);
+        cache.dashboardChanged();
+    }
+
+    public void deleteReception(String id) {
+        PressReceptionDocument r = receptions.findById(id)
+                .orElseThrow(() -> ApiException.notFound("Réception introuvable."));
+        receptions.delete(r);
+        cache.dashboardChanged();
+    }
 }

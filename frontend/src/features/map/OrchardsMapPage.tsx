@@ -30,6 +30,38 @@ function getMarkerIcon(color: string) {
   return markerIcons[color];
 }
 
+function createClusterIcon(cluster: { getChildCount: () => number }) {
+  const count = cluster.getChildCount();
+  const size = count < 10 ? 36 : count < 50 ? 44 : 52;
+  const bg =
+    count < 10
+      ? 'rgba(85, 107, 47, 0.90)'
+      : count < 50
+        ? 'rgba(65, 86, 33, 0.92)'
+        : 'rgba(46, 64, 22, 0.95)';
+  return L.divIcon({
+    className: 'olive-cluster-icon',
+    html: `<div style="
+      width: ${size}px;
+      height: ${size}px;
+      border-radius: 9999px;
+      background: ${bg};
+      border: 2.5px solid rgba(255, 255, 255, 0.9);
+      outline: 4px solid rgba(85, 107, 47, 0.22);
+      color: #ffffff;
+      font-weight: 700;
+      font-size: ${count < 10 ? 13 : 14}px;
+      font-variant-numeric: tabular-nums;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
+    ">${count}</div>`,
+    iconSize: L.point(size, size, true),
+    iconAnchor: [size / 2, size / 2],
+  });
+}
+
 const highlightIcon = L.divIcon({
   className: 'highlight-orchard-marker',
   html: `<div style="position:relative;width:28px;height:28px;display:grid;place-items:center;">
@@ -299,7 +331,13 @@ export function OrchardsMapPage() {
             </Marker>
           )}
 
-          <MarkerClusterGroup chunkedLoading removeOutsideVisibleBounds={false}>
+          <MarkerClusterGroup
+            chunkedLoading
+            removeOutsideVisibleBounds={false}
+            iconCreateFunction={createClusterIcon}
+            showCoverageOnHover={false}
+            spiderfyOnMaxZoom
+          >
             {(data?.features ?? []).map((f) => {
               const [lon, lat] = f.geometry.coordinates;
               const mat = maturityStyles[f.properties.maturityStatus] ?? maturityStyles.UNKNOWN;

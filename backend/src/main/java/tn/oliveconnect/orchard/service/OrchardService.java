@@ -49,9 +49,6 @@ public class OrchardService {
 
     public OrchardResponse patch(AuthUser me, String id, OrchardPatchRequest req) {
         OrchardDocument o = loadReadable(me, id);
-        if (req.maturityStatus() != null && me.hasRole(Role.FARMER)) {
-            throw ApiException.accessDenied("Seul le responsable de collecte peut modifier la maturité.");
-        }
         if (req.name() != null) o.setName(req.name().trim());
         if (req.areaHectares() != null) o.setAreaHectares(req.areaHectares());
         if (req.oliveVariety() != null) o.setOliveVariety(req.oliveVariety().trim());

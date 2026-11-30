@@ -46,4 +46,18 @@ public class PressController {
             @PageableDefault(size = 20, sort = "receivedAt", direction = Sort.Direction.DESC) Pageable pageable) {
         return service.listReceptions(pageable);
     }
+
+    @DeleteMapping("/presses/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize("hasRole('ADMIN')")
+    public void deletePress(@PathVariable String id) {
+        service.deletePress(id);
+    }
+
+    @DeleteMapping("/press-receptions/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize("hasAnyRole('PRESS_MANAGER','ADMIN')")
+    public void deleteReception(@PathVariable String id) {
+        service.deleteReception(id);
+    }
 }
