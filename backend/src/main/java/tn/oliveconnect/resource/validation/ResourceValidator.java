@@ -15,7 +15,7 @@ import tn.oliveconnect.common.error.ApiException;
 public final class ResourceValidator {
 
     private static final Pattern PLATE_PATTERN = Pattern.compile("^(\\d{1,3})\\s*TUN\\s*(\\d{1,4})$", Pattern.CASE_INSENSITIVE);
-    private static final Pattern NAME_PATTERN = Pattern.compile("^[\\p{L}\\s'-]{2,100}$");
+    private static final Pattern NAME_PATTERN = Pattern.compile("^[\\p{L}\\p{N}\\s'-]{2,100}$");
     private static final Pattern PHONE_PATTERN = Pattern.compile("^(\\+216)?([2-9]\\d{7})$");
     private static final Pattern SKILL_PATTERN = Pattern.compile("^[A-Z_]{2,30}$");
     private static final Pattern BIN_CODE_PATTERN = Pattern.compile("^BIN-(\\d{1,4})$", Pattern.CASE_INSENSITIVE);
@@ -39,7 +39,7 @@ public final class ResourceValidator {
         }
         String trimmed = raw.trim();
         if (!NAME_PATTERN.matcher(trimmed).matches()) {
-            throw ApiException.validation("fullName", "2 à 100 lettres sans chiffres (espaces, ' et - autorisés)");
+            throw ApiException.validation("fullName", "2 à 100 caractères (lettres, chiffres, espaces, ' et -)");
         }
         return trimmed;
     }

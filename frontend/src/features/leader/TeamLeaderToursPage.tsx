@@ -72,7 +72,7 @@ export function TeamLeaderToursPage() {
             <h1 className="font-display font-bold text-xl text-olive-900">
               Mes tournées assignées ({toursQuery.data?.totalElements ?? 0})
             </h1>
-            <p className="text-xs text-olive-700/75">Double-clic sur une tournée ou un arrêt : voir sur la carte</p>
+            <p className="text-xs text-olive-700/75">Double-clic sur un arrêt (verger) : voir sur la carte</p>
           </div>
         </div>
       </div>
@@ -88,29 +88,13 @@ export function TeamLeaderToursPage() {
       {toursQuery.data?.content.map((t) => {
         const allStopsCompleted = t.stops.length > 0 && t.stops.every((s) => s.status === 'COMPLETED');
         return (
-        <GlassCard
-          key={t.id}
-          hover
-          title="Double-clic : voir sur la carte"
-          onDoubleClick={(e) => {
-            if (!shouldIgnoreDblClick(e.target)) openTourOnMap(t);
-          }}
-          className="p-5 space-y-4 cursor-pointer"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 select-none" style={{ touchAction: 'manipulation' }}>
+        <GlassCard key={t.id} className="p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="font-display font-bold text-lg text-olive-900 tabnum">Tournée du {t.tourDate}</h2>
               <p className="text-xs text-olive-700/75 tabnum">{t.stops.length} arrêt(s) ordonné(s)</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => openTourOnMap(t)}
-                title="Voir sur la carte"
-                className="inline-flex items-center gap-1 px-2.5 h-8 rounded-lg glass-subtle hover:bg-olive-600/15 text-olive-900 text-xs font-medium cursor-pointer"
-              >
-                <MapPin className="h-3.5 w-3.5" /> Carte
-              </button>
               <button
                 type="button"
                 onClick={() => printTour(t.id)}
@@ -151,26 +135,27 @@ export function TeamLeaderToursPage() {
             {t.stops.map((s) => (
               <li
                 key={s.stopId}
+                title="Double-clic : voir ce verger sur la carte"
                 onDoubleClick={(e) => {
                   e.stopPropagation();
                   if (!shouldIgnoreDblClick(e.target)) openTourOnMap(t, s.orchardId, s.orchardName);
                 }}
-                className="p-3.5 rounded-xl glass-subtle flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                className="p-3.5 rounded-xl glass-subtle flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer"
               >
                 <div className="flex items-start gap-3">
                   <div className="h-7 w-7 rounded-full bg-olive-600/15 text-olive-800 font-display font-bold text-xs grid place-items-center shrink-0 tabnum">
                     {s.sequence}
                   </div>
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-semibold text-sm text-olive-900">{s.orchardName}</span>
                       <button
                         type="button"
                         onClick={() => openTourOnMap(t, s.orchardId, s.orchardName)}
                         title="Voir ce verger sur la carte"
-                        className="p-1 rounded hover:bg-olive-600/15 text-olive-700 cursor-pointer"
+                        className="inline-flex items-center gap-1 px-2 h-6 rounded-md glass text-[11px] font-medium text-olive-900 hover:bg-olive-600/15 cursor-pointer"
                       >
-                        <MapPin className="h-3 w-3" />
+                        <MapPin className="h-3 w-3" /> Carte
                       </button>
                     </div>
                     <div className="text-xs text-olive-700/80 tabnum">

@@ -255,6 +255,9 @@ export function OrchardsPage() {
 
         {isLoading && <p className="text-sm text-olive-700/70">Chargement de vos vergers…</p>}
         {isError && <div className="px-3 py-2 rounded-lg bg-[#fee2e2] text-[#b33a3a] text-xs">{(error as Error).message}</div>}
+        {editError && !editingOrchard && (
+          <div className="mb-3 px-3 py-2 rounded-lg bg-[#fee2e2] text-[#b33a3a] text-xs font-medium">{editError}</div>
+        )}
         {data && data.content.length === 0 && <p className="text-sm text-olive-700/70">Aucun verger enregistré.</p>}
 
         <div className="space-y-2.5">

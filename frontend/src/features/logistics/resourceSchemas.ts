@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 const PLATE_REGEX = /^(\d{1,3})\s*TUN\s*(\d{1,4})$/i;
-const NAME_REGEX = /^[\p{L}\s'-]{2,100}$/u;
+const NAME_REGEX = /^[\p{L}\p{N}\s'-]{2,100}$/u;
 const PHONE_REGEX = /^(\+216)?([2-9]\d{7})$/;
 const BIN_CODE_REGEX = /^BIN-(\d{1,4})$/i;
 
@@ -48,7 +48,7 @@ export const workerSchema = z.object({
     .trim()
     .min(2, 'Min 2 caractères')
     .max(100, 'Max 100 caractères')
-    .refine((v) => NAME_REGEX.test(v), 'Lettres uniquement (pas de chiffres)'),
+    .refine((v) => NAME_REGEX.test(v), 'Caractères autorisés : lettres, chiffres, espaces, \' et -'),
   phone: z
     .string()
     .trim()

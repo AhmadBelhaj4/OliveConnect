@@ -244,7 +244,12 @@ export function ResourcesPage() {
       qc.invalidateQueries({ queryKey: ['availability', date] });
     },
     onError: (err) => {
-      setErrorMsg(err instanceof ApiClientError ? err.apiError.message : 'Erreur modification ressource');
+      if (err instanceof ApiClientError) {
+        const details = Object.values(err.apiError.fieldErrors || {}).join(' · ');
+        setErrorMsg(details ? `${err.apiError.message} (${details})` : err.apiError.message);
+      } else {
+        setErrorMsg('Erreur modification ressource');
+      }
     },
   });
 

@@ -601,6 +601,9 @@ export function PressPage() {
           <h2 className="font-display font-semibold text-base text-olive-900">
             Historique des réceptions ({receptionsQuery.data?.totalElements ?? 0})
           </h2>
+          {errorMsg && (
+            <div className="px-3 py-2 rounded-lg bg-[#fee2e2] text-[#b33a3a] text-xs font-medium">{errorMsg}</div>
+          )}
           {receptionsQuery.data?.content.length === 0 && (
             <p className="text-xs text-olive-700/70">Aucune réception enregistrée.</p>
           )}
@@ -625,11 +628,12 @@ export function PressPage() {
                     {canManagePress && (
                       confirmDeleteReceptionId === r.id ? (
                         <span className="inline-flex items-center gap-1">
+                          <span className="text-[11px] text-[#b33a3a] font-medium">Supprimer ?</span>
                           <button
                             type="button"
                             onClick={() => deleteReceptionMutation.mutate(r.id)}
                             disabled={deleteReceptionMutation.isPending}
-                            className="px-2 py-0.5 rounded bg-[#b33a3a] text-white font-semibold cursor-pointer"
+                            className="px-2 py-0.5 rounded bg-[#b33a3a] text-white font-semibold cursor-pointer disabled:opacity-50"
                           >
                             Oui
                           </button>
