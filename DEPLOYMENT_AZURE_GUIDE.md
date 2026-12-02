@@ -197,6 +197,7 @@ server {
     # SECURITY 6: Hide Swagger docs & internal Actuator metrics from public internet
     location ~ ^/(swagger-ui|v3/api-docs) { return 404; }
     location = /actuator/health {
+        include /etc/nginx/snippets/proxy-common.conf;
         proxy_pass http://backend_app;
         access_log off;
     }
@@ -215,6 +216,7 @@ server {
         proxy_cache map_cache;
         proxy_cache_valid 200 30s;
         proxy_cache_key "$scheme$request_uri";
+        proxy_ignore_headers Cache-Control Expires;
         proxy_cache_bypass $http_authorization;                       # Authenticated requests bypass cache
         proxy_no_cache     $http_authorization;                       # Never cache private user responses
         include /etc/nginx/snippets/security-headers.conf;
