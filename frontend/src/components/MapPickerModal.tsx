@@ -91,7 +91,7 @@ export function MapPickerModal({
           </button>
         </div>
 
-        <div className="h-[380px] w-full relative">
+        <div className="h-[380px] w-full relative isolate z-0">
           <MapContainer
             center={[picked.lat, picked.lng]}
             zoom={11}

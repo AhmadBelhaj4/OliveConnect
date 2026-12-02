@@ -27,7 +27,7 @@ export function GuidedTourModal() {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-olive-900/40 backdrop-blur-sm grid place-items-center p-4">
+    <div className="fixed inset-0 z-[1200] bg-olive-900/40 backdrop-blur-sm grid place-items-center p-4">
       <GlassCard variant="strong" className="max-w-md w-full p-6 space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2 font-display font-bold text-olive-900">

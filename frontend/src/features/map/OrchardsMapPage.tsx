@@ -285,7 +285,7 @@ export function OrchardsMapPage() {
         </div>
       )}
 
-      <div className="relative rounded-xl overflow-hidden border border-white/60 shadow-sm">
+      <div className="relative isolate z-0 rounded-xl overflow-hidden border border-white/60 shadow-sm">
         {/* Leaflet attend [lat, lon] alors que le contrat GeoJSON renvoie [lon, lat] */}
         <MapContainer
           key={mapInstanceKey}

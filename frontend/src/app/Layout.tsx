@@ -64,7 +64,7 @@ export function Layout() {
   return (
     <div className="min-h-screen flex flex-col">
       {/* TopBar Header */}
-      <header className="sticky top-0 z-40 px-4 sm:px-6 py-3 glass-nav border-x-0 border-t-0">
+      <header className="sticky top-0 z-[1100] px-4 sm:px-6 py-3 glass-nav border-x-0 border-t-0">
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <button
@@ -157,8 +157,15 @@ export function Layout() {
 
         {/* Mobile Navigation Drawer */}
         {mobileOpen && (
-          <div className="lg:hidden fixed inset-0 z-30 bg-black/20 backdrop-blur-sm pt-16 px-4">
-            <GlassCard variant="strong" className="p-4 rounded-2xl space-y-2 mt-2">
+          <div
+            className="lg:hidden fixed inset-0 z-[1050] bg-black/25 backdrop-blur-sm pt-20 px-4 overflow-y-auto"
+            onClick={() => setMobileOpen(false)}
+          >
+            <GlassCard
+              variant="strong"
+              className="p-4 rounded-2xl space-y-2 mt-2"
+              onClick={(e) => e.stopPropagation()}
+            >
               <div className="flex items-center justify-between px-2 pb-2 border-b border-olive-900/10">
                 <span className="text-xs font-bold uppercase tracking-wider text-olive-700">Menu</span>
                 <button

@@ -86,6 +86,12 @@
   .tabnum { font-variant-numeric: tabular-nums; }
 }
 
+/* Empêche les couches Leaflet (z-index 400-1000) de passer au-dessus des menus/modales */
+.leaflet-container {
+  z-index: 0 !important;
+  isolation: isolate;
+}
+
 /* Impression feuille de route uniquement (R1 / R9) */
 #print-root {
   display: none;
