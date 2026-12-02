@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Inbox, Send } from 'lucide-react';
+import { Inbox, Send, Trash2 } from 'lucide-react';
 import { ApiClientError, apiFetch } from '../../api/http';
 import { GlassCard } from '../../components/GlassCard';
 import { StatusBadge } from '../../components/StatusBadge';
@@ -31,6 +31,8 @@ type HarvestFormValues = z.infer<typeof harvestSchema>;
 export function HarvestRequestsPage() {
   const qc = useQueryClient();
   const [serverError, setServerError] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const orchardsQuery = useQuery({
     queryKey: ['orchards', 'mine'],
@@ -69,6 +71,21 @@ export function HarvestRequestsPage() {
           setError(field as keyof HarvestFormValues, { type: 'server', message: msg });
         });
       }
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => apiFetch<void>(`/harvest-requests/${id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      setDeleteError(null);
+      setConfirmDeleteId(null);
+      qc.invalidateQueries({ queryKey: ['harvest-requests', 'mine'] });
+      qc.invalidateQueries({ queryKey: ['collection-requests'] });
+      qc.invalidateQueries({ queryKey: ['orchards-map'] });
+    },
+    onError: (err) => {
+      setConfirmDeleteId(null);
+      setDeleteError(err instanceof ApiClientError ? err.apiError.message : 'Erreur lors de la suppression');
     },
   });
 
@@ -160,6 +177,7 @@ export function HarvestRequestsPage() {
 
         {requestsQuery.isLoading && <p className="text-sm text-olive-700/70">Chargement des demandes…</p>}
         {requestsQuery.isError && <div className="px-3 py-2 rounded-lg bg-[#fee2e2] text-[#b33a3a] text-xs">{(requestsQuery.error as Error).message}</div>}
+        {deleteError && <div className="mb-3 px-3 py-2 rounded-lg bg-[#fee2e2] text-[#b33a3a] text-xs font-medium">{deleteError}</div>}
         {requestsQuery.data?.content.length === 0 && <p className="text-sm text-olive-700/70">Aucune demande déposée.</p>}
 
         <div className="space-y-2.5">
@@ -172,7 +190,41 @@ export function HarvestRequestsPage() {
                     <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-ochre-100 text-ochre-700">URGENT</span>
                   )}
                 </div>
-                <StatusBadge style={harvestStatusStyles[r.status]} size="sm" />
+                <div className="flex items-center gap-2">
+                  <StatusBadge style={harvestStatusStyles[r.status]} size="sm" />
+                  {r.status === 'SUBMITTED' && (
+                    confirmDeleteId === r.id ? (
+                      <span className="inline-flex items-center gap-1 text-xs">
+                        <span className="text-[#b33a3a] font-medium">Supprimer ?</span>
+                        <button
+                          type="button"
+                          onClick={() => deleteMutation.mutate(r.id)}
+                          disabled={deleteMutation.isPending}
+                          className="px-2 py-0.5 rounded bg-[#b33a3a] text-white font-semibold cursor-pointer disabled:opacity-50"
+                        >
+                          Oui
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="px-2 py-0.5 rounded glass-strong text-olive-900 font-semibold cursor-pointer"
+                        >
+                          Non
+                        </button>
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(r.id)}
+                        title="Supprimer cette demande (tant qu'elle n'est pas approuvée)"
+                        aria-label={`Supprimer la demande ${r.orchardName}`}
+                        className="p-1 rounded hover:bg-[#fee2e2] text-olive-700/70 hover:text-[#b33a3a] transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )
+                  )}
+                </div>
               </div>
               <p className="text-xs text-olive-700/80 mt-1 tabnum">
                 <strong>{r.estimatedQuantityKg} kg</strong> · souhaitée le <strong>{r.preferredDate}</strong>

@@ -166,6 +166,21 @@ public class HarvestRequestService {
         return HarvestRequestResponse.from(d);
     }
 
+    // --- delete (uniquement SUBMITTED par le propriétaire) -----------------------
+    public void delete(AuthUser me, String id) {
+        HarvestRequestDocument d = requests.findById(id)
+                .filter(r -> me.id().equals(r.getFarmerId()))
+                .orElseThrow(() -> ApiException.notFound(NOT_FOUND));
+        if (d.getStatus() != HarvestStatus.SUBMITTED) {
+            throw ApiException.invalidTransition(
+                    "Impossible de supprimer une demande déjà traitée (statut actuel : " + d.getStatus() + ").");
+        }
+        requests.delete(d);
+        audit.record(me, "HARVEST_REQUEST_DELETED", "HARVEST_REQUEST", d.getId(), null);
+        cache.orchardChanged(d.getOrchardId());
+        cache.mapChanged();
+    }
+
     // --- helpers -------------------------------------------------------------------
     /** FARMER : seulement les siennes (404 sinon) ; COLLECTION_MANAGER : toutes. */
     private HarvestRequestDocument loadForOwnerOrManager(AuthUser me, String id) {

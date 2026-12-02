@@ -77,4 +77,11 @@ public class HarvestRequestController {
                                         @Valid @RequestBody HarvestRequestPatchRequest req) {
         return service.patch(me, id, req);
     }
+
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize("hasRole('FARMER')")
+    public void delete(@AuthenticationPrincipal AuthUser me, @PathVariable String id) {
+        service.delete(me, id);
+    }
 }
